@@ -132,34 +132,30 @@ void ControlCenter::Kick() {
 
 void ControlCenter::LayoutModules() {
     float y = kPad;
-    m_rcConn = {kPad, y, kPad + kColW, y + 150.f};
-    const float rx = kPad + kColW + kGap;
-    const float sw = (kColW - kGap) / 2;
-    m_rcDark = {rx, y, rx + sw, y + 70.f};  // 2 x 2 small tiles: Dark, Focus / Screenshot, Night light
-    m_rcFocus = {rx + sw + kGap, y, kW - kPad, y + 70.f};
-    m_rcShot = {rx, y + 80.f, rx + sw, y + 150.f};
-    m_rcNight = {rx + sw + kGap, y + 80.f, kW - kPad, y + 150.f};
-    y += 150.f + kGap;
-    const float tw = (kW - 2 * kPad - 3 * kGap) / 4;  // a row of four system tiles
-    D2D1_RECT_F* row[4] = {&m_rcPower, &m_rcMic, &m_rcCast, &m_rcProject};
-    for (int i = 0; i < 4; ++i) {
-        const float x = kPad + i * (tw + kGap);
-        *row[i] = {x, y, x + tw, y + 74.f};
+    m_rcConn = {kPad, y, kW - kPad, y + 56.f};  // Wi-Fi and Bluetooth: two capsules side by side
+    y += 56.f + kGap;
+    // a 3 x 3 grid of tiles that fill with the accent when on
+    const float tw = (kW - 2 * kPad - 2 * 8.f) / 3, th = 62.f;
+    D2D1_RECT_F* grid[9] = {&m_rcHot, &m_rcPlane, &m_rcDark, &m_rcFocus, &m_rcNight, &m_rcMic, &m_rcPower, &m_rcCast, &m_rcProject};
+    for (int i = 0; i < 9; ++i) {
+        const float x = kPad + (i % 3) * (tw + 8.f), ty = y + (i / 3) * (th + 8.f);
+        *grid[i] = {x, ty, x + tw, ty + th};
     }
-    y += 74.f + kGap;
+    y += 3 * th + 2 * 8.f + kGap;
     if (m_haveBright) {
-        m_rcDisplay = {kPad, y, kW - kPad, y + 66.f};
-        y += 66.f + kGap;
+        m_rcDisplay = {kPad, y, kW - kPad, y + 56.f};
+        y += 56.f + 8.f;
     } else {
         m_rcDisplay = {};
     }
-    m_rcSound = {kPad, y, kW - kPad, y + 66.f};
-    y += 66.f + kGap;
-    m_rcMedia = {kPad, y, kW - kPad, y + 72.f};
-    y += 72.f + 6.f;
+    m_rcSound = {kPad, y, kW - kPad, y + 56.f};
+    y += 56.f + kGap;
+    m_rcMedia = {kPad, y, kW - kPad, y + 64.f};
+    y += 64.f + 6.f;
     m_rcFoot = {kPad, y, kW - kPad, y + 34.f};
+    m_rcShot = {m_rcFoot.right - 142.f, m_rcFoot.top, m_rcFoot.right - 108.f, m_rcFoot.bottom};  // a footer button now
     m_h = y + 34.f + 8.f;
-    m_maxH = std::max(m_maxH, m_h + (m_haveBright ? 0.f : 76.f));
+    m_maxH = std::max(m_maxH, m_h + (m_haveBright ? 0.f : 64.f));
 }
 
 HMONITOR ControlCenter::PanelMonitor() const {
@@ -736,13 +732,18 @@ void ControlCenter::DrawToggle(Part part, D2D1_POINT_2F c, float r, wchar_t glyp
 }
 
 void ControlCenter::Slider(const D2D1_RECT_F& t, float value, wchar_t glyph, float alpha) {
-    const float h = t.bottom - t.top, r = h / 2;
-    m_solid->SetColor(White(0.12f * alpha));
-    m_ctx->FillRoundedRectangle(Theme::Round({t, r, r}), m_solid.Get());
-    const float w = std::max(h, (t.right - t.left) * std::clamp(value, 0.f, 1.f));  // the knob end is always round
-    m_solid->SetColor(White(0.93f * alpha));
-    m_ctx->FillRoundedRectangle(Theme::Round({{t.left, t.top, t.left + w, t.bottom}, r, r}), m_solid.Get());
-    Glyph(glyph, m_fmtGlyph.Get(), {t.left, t.top, t.left + h, t.bottom}, Theme::Paper(alpha));
+    const float cy = Cy(t), kr = 8.5f;
+    const float x = t.left + (t.right - t.left) * std::clamp(value, 0.f, 1.f);
+    const float kx = std::clamp(x, t.left + kr, t.right - kr);
+    m_solid->SetColor(White(0.14f * alpha));
+    m_ctx->FillRoundedRectangle(Theme::Round({{t.left, cy - 3.f, t.right, cy + 3.f}, 3.f, 3.f}), m_solid.Get());
+    m_solid->SetColor(WithAlpha(kBlue, alpha));
+    m_ctx->FillRoundedRectangle(Theme::Round({{t.left, cy - 3.f, std::max(kx, t.left + 6.f), cy + 3.f}, 3.f, 3.f}), m_solid.Get());
+    m_solid->SetColor(D2D1::ColorF(0.f, 0.f, 0.f, 0.22f * alpha));
+    m_ctx->FillEllipse({{kx, cy + 1.f}, kr + 1.f, kr + 1.f}, m_solid.Get());
+    m_solid->SetColor(D2D1::ColorF(1.f, 1.f, 1.f, alpha));  // the knob is white in both themes
+    m_ctx->FillEllipse({{kx, cy}, kr, kr}, m_solid.Get());
+    if (glyph) Glyph(glyph, m_fmtGlyph.Get(), {t.left - 26.f, t.top, t.left - 4.f, t.bottom}, White(0.7f * alpha));
 }
 
 void ControlCenter::DrawSwitch(Part part, const D2D1_RECT_F& rc, bool on, float alpha) {
@@ -791,16 +792,16 @@ void ControlCenter::BuildHits() {
         m_hits.push_back({Part::Link, 0, link});
         return;
     }
-    const Part conn[4] = {Part::Wifi, Part::Bluetooth, Part::Hotspot, Part::Airplane};
-    for (int i = 0; i < 4; ++i) {
-        const float top = m_rcConn.top + 3.f + i * 36.f;
-        if (i < 2) {  // the icon switches the radio, the name opens its page
-            m_hits.push_back({conn[i], 0, {m_rcConn.left, top, m_rcConn.left + 46.f, top + 36.f}});
-            m_hits.push_back({i == 0 ? Part::WifiMore : Part::BtMore, 0, {m_rcConn.left + 46.f, top, m_rcConn.right, top + 36.f}});
-        } else {
-            m_hits.push_back({conn[i], 0, {m_rcConn.left, top, m_rcConn.right, top + 36.f}});
+    {  // each capsule: its icon switches the radio, the rest opens its page
+        const float half = (m_rcConn.right - m_rcConn.left - kGap) / 2;
+        for (int i = 0; i < 2; ++i) {
+            const float l = m_rcConn.left + i * (half + kGap);
+            m_hits.push_back({i == 0 ? Part::Wifi : Part::Bluetooth, 0, {l, m_rcConn.top, l + 52.f, m_rcConn.bottom}});
+            m_hits.push_back({i == 0 ? Part::WifiMore : Part::BtMore, 0, {l + 52.f, m_rcConn.top, l + half, m_rcConn.bottom}});
         }
     }
+    m_hits.push_back({Part::Hotspot, 0, m_rcHot});
+    m_hits.push_back({Part::Airplane, 0, m_rcPlane});
     m_hits.push_back({Part::Dark, 0, m_rcDark});
     m_hits.push_back({Part::Focus, 0, m_rcFocus});
     m_hits.push_back({Part::Shot, 0, m_rcShot});
@@ -870,24 +871,39 @@ void ControlCenter::DrawConn(const D2D1_RECT_F& rc, float alpha) {
         {Part::Airplane, kGPlane, L"Airplane mode", ap == SysControls::kOn, true,
          ap == SysControls::kOn ? L"On" : ap == SysControls::kOff ? L"Off" : ap == -2 ? L"…" : L"Settings"},
     };
-    for (int i = 0; i < 4; ++i) {
+    // Wi-Fi and Bluetooth as two capsules; the whole capsule takes the accent when the radio is on
+    const float half = (rc.right - rc.left - kGap) / 2, h = rc.bottom - rc.top, r = h / 2;
+    for (int i = 0; i < 2; ++i) {
         const Item& it = items[i];
-        const float cy = rc.top + 3.f + i * 36.f + 18.f, cx = rc.left + 24.f;
-        DrawToggle(it.part, {cx, cy}, 14.f, it.glyph, it.on, it.enabled, alpha);
-        Text(it.name, m_fmtText.Get(), {cx + 22.f, cy - 15.f, rc.right - 8.f, cy}, alpha * 0.95f);
-        Text(it.sub, m_fmtSub.Get(), {cx + 22.f, cy, rc.right - 8.f, cy + 14.f}, alpha * 0.55f);
+        const D2D1_RECT_F c{rc.left + i * (half + kGap), rc.top, rc.left + i * (half + kGap) + half, rc.bottom};
+        const float t = OnAnim(it.part, it.on), k = PressScale(it.part);
+        m_solid->SetColor(Mix(White((it.enabled ? 0.08f : 0.04f) * alpha), WithAlpha(kBlue, 0.92f * alpha), t));
+        m_ctx->FillRoundedRectangle(Theme::Round({c, r, r}), m_solid.Get());
+        m_solid->SetColor(White((0.07f + 0.08f * t) * alpha));
+        m_ctx->DrawRoundedRectangle(Theme::Round({{c.left + 0.5f, c.top + 0.5f, c.right - 0.5f, c.bottom - 0.5f}, r, r}), m_solid.Get(), 1.f);
+        const D2D1_POINT_2F ic{c.left + r, Cy(c)};
+        const float ir = (r - 8.f) * k;
+        m_solid->SetColor(Mix(White(0.10f * alpha), White(0.24f * alpha), t));
+        m_ctx->FillEllipse({ic, ir, ir}, m_solid.Get());
+        Glyph(it.glyph, m_fmtGlyph.Get(), {ic.x - ir, ic.y - ir, ic.x + ir, ic.y + ir}, White((it.enabled ? 1.f : 0.4f) * alpha));
+        Text(it.name, m_fmtText.Get(), {c.left + 2.f * r - 4.f, ic.y - 16.f, c.right - 24.f, ic.y}, alpha * 0.96f);
+        Text(it.sub, m_fmtSub.Get(), {c.left + 2.f * r - 4.f, ic.y, c.right - 24.f, ic.y + 15.f}, alpha * (0.55f + 0.3f * t));
+        Glyph(kGChevron, m_fmtGlyph.Get(), {c.right - 26.f, c.top, c.right - 8.f, c.bottom}, White(alpha * 0.55f));
     }
 }
 
 void ControlCenter::DrawSoundBody(const D2D1_RECT_F& r, float alpha) {
-    Text(L"Sound", m_fmtTitle.Get(), {r.left + 14.f, r.top + 6.f, r.left + 120.f, r.top + 28.f}, alpha * 0.95f);
+    const wchar_t g = m_muted ? kGMute : m_volume < 0.34f ? kGVol1 : m_volume < 0.67f ? kGVol2 : kGVol3;
+    Glyph(g, m_fmtGlyph.Get(), {r.left + 10.f, r.top + 6.f, r.left + 32.f, r.top + 28.f}, White(alpha * 0.85f));
+    Text(L"Sound", m_fmtTitle.Get(), {r.left + 36.f, r.top + 6.f, r.left + 100.f, r.top + 28.f}, alpha * 0.95f);
+    Text(m_muted ? std::wstring(L"Muted") : std::to_wstring(static_cast<int>(std::lround(m_volume * 100.f))) + L"%", m_fmtSub.Get(),
+         {r.left + 92.f, r.top + 8.f, r.left + 140.f, r.top + 28.f}, alpha * 0.55f);
     std::wstring dev;
     for (const AudioOutput& o : m_outputs)
         if (o.id == m_defaultOutput) dev = o.name;
     Text(dev, m_fmtSmall.Get(), {r.right - 190.f, r.top + 6.f, r.right - 30.f, r.top + 28.f}, alpha * 0.55f);
     Glyph(kGChevron, m_fmtGlyph.Get(), {r.right - 30.f, r.top + 6.f, r.right - 10.f, r.top + 28.f}, White(alpha * 0.6f));
-    const wchar_t g = m_muted ? kGMute : m_volume < 0.34f ? kGVol1 : m_volume < 0.67f ? kGVol2 : kGVol3;
-    Slider({r.left + 12.f, r.top + 32.f, r.right - 12.f, r.top + 56.f}, m_volFill.value, g, alpha);
+    Slider({r.left + 12.f, r.top + 32.f, r.right - 12.f, r.top + 50.f}, m_volFill.value, 0, alpha);
 }
 
 void ControlCenter::DrawApps(const D2D1_RECT_F& r, float top, float bottom, float alpha) {
@@ -1055,43 +1071,53 @@ void ControlCenter::Render() {
             DrawSoundBody(m_rcSound, rest);
         }
 
-        // small tiles: an icon disc (blue = on) over a label
+        // tiles: the whole tile fills with the accent when on; the icon sits top-left, the name under it
+        const bool running = m_sys.IsRunning();
+        const int hot = running ? m_sys.Hotspot() : -2, ap = running ? m_sys.Airplane() : -2;
         const struct {
             Part part;
             const D2D1_RECT_F* rc;
             wchar_t glyph;
             const wchar_t* label;
-            bool on;
-        } tiles[8] = {
-            {Part::Dark, &m_rcDark, kGMoon, L"Dark Mode", m_dark},
-            {Part::Focus, &m_rcFocus, static_cast<wchar_t>(0xE7ED), m_focus ? L"Focus on" : L"Focus", m_focus},
-            {Part::Shot, &m_rcShot, kGCamera, L"Screenshot", false},
-            {Part::Night, &m_rcNight, kGSun, L"Night light", m_night == 1},
-            {Part::Power, &m_rcPower, m_power == 0 ? kGLeaf : m_power == 2 ? kGBolt : kGSliders, PowerName(m_power), false},
+            bool on, enabled;
+        } tiles[9] = {
+            {Part::Hotspot, &m_rcHot, kGHotspot, m_sys.HotspotBusy() ? L"Switching\u2026" : L"Hotspot", hot == SysControls::kOn,
+             running && hot != SysControls::kNone},
+            {Part::Airplane, &m_rcPlane, kGPlane, L"Airplane", ap == SysControls::kOn, true},
+            {Part::Dark, &m_rcDark, kGMoon, L"Dark mode", m_dark, true},
+            {Part::Focus, &m_rcFocus, static_cast<wchar_t>(0xE7ED), m_focus ? L"Focus on" : L"Focus", m_focus, true},
+            {Part::Night, &m_rcNight, kGSun, L"Night light", m_night == 1, true},
             {Part::Mic, &m_rcMic, m_mic == 1 ? kGMicOff : kGMic, m_mic == 1 ? L"Mic muted" : m_mic == 0 ? L"Mic on" : L"No mic",
-             m_mic == 1},
-            {Part::Cast, &m_rcCast, kGCast, L"Cast", false},
-            {Part::Project, &m_rcProject, kGProject, L"Project", false},
+             m_mic == 1, m_mic >= 0},
+            {Part::Power, &m_rcPower, m_power == 0 ? kGLeaf : m_power == 2 ? kGBolt : kGSliders, PowerName(m_power), false, true},
+            {Part::Cast, &m_rcCast, kGCast, L"Cast", false, true},
+            {Part::Project, &m_rcProject, kGProject, L"Project", false, true},
         };
         for (const auto& t : tiles) {
-            const D2D1_RECT_F& r = *t.rc;
-            Module(r, rest);
-            const float on = OnAnim(t.part, t.on);
-            const float cr = 15.f * PressScale(t.part), cx = Cx(r), cy = r.top + 27.f;
-            m_solid->SetColor(Mix(White(0.14f * rest), WithAlpha(kBlue, rest), on));
-            m_ctx->FillEllipse({{cx, cy}, cr, cr}, m_solid.Get());
-            Glyph(t.glyph, m_fmtGlyph.Get(), {cx - cr, cy - cr, cx + cr, cy + cr}, White(rest * 0.95f));
-            Text(t.label, m_fmtTile.Get(), {r.left + 4.f, r.bottom - 25.f, r.right - 4.f, r.bottom - 8.f}, rest * (0.72f + 0.2f * on));
+            const float on = OnAnim(t.part, t.on), k = PressScale(t.part);
+            const D2D1_RECT_F& b = *t.rc;
+            const float dx = (b.right - b.left) * (1.f - k) / 2.f, dy = (b.bottom - b.top) * (1.f - k) / 2.f;
+            const D2D1_RECT_F r{b.left + dx, b.top + dy, b.right - dx, b.bottom - dy};
+            m_solid->SetColor(Mix(White(0.065f * rest), WithAlpha(kBlue, 0.9f * rest), on));
+            m_ctx->FillRoundedRectangle(Theme::Round({r, 16.f, 16.f}), m_solid.Get());
+            m_solid->SetColor(White((0.07f + 0.08f * on) * rest));
+            m_ctx->DrawRoundedRectangle(Theme::Round({{r.left + 0.5f, r.top + 0.5f, r.right - 0.5f, r.bottom - 0.5f}, 16.f, 16.f}),
+                                        m_solid.Get(), 1.f);
+            Glyph(t.glyph, m_fmtGlyph.Get(), {r.left + 8.f, r.top + 6.f, r.left + 36.f, r.top + 32.f},
+                  White(rest * (t.enabled ? 0.95f : 0.4f)));
+            Text(t.label, m_fmtText.Get(), {r.left + 13.f, r.bottom - 27.f, r.right - 8.f, r.bottom - 9.f},
+                 rest * (t.enabled ? 0.82f + 0.18f * on : 0.4f));
         }
 
         // display
         if (!Empty(m_rcDisplay)) {
             Module(m_rcDisplay, rest);
-            Text(L"Display", m_fmtTitle.Get(), {m_rcDisplay.left + 14.f, m_rcDisplay.top + 6.f, m_rcDisplay.right - 14.f,
-                                                m_rcDisplay.top + 28.f},
-                 rest * 0.95f);
-            Slider({m_rcDisplay.left + 12.f, m_rcDisplay.top + 32.f, m_rcDisplay.right - 12.f, m_rcDisplay.top + 56.f},
-                   m_brightFill.value, kGSun, rest);
+            const D2D1_RECT_F& d = m_rcDisplay;
+            Glyph(kGSun, m_fmtGlyph.Get(), {d.left + 10.f, d.top + 6.f, d.left + 32.f, d.top + 28.f}, White(rest * 0.85f));
+            Text(L"Display", m_fmtTitle.Get(), {d.left + 36.f, d.top + 6.f, d.left + 110.f, d.top + 28.f}, rest * 0.95f);
+            Text(std::to_wstring(static_cast<int>(std::lround(m_brightFill.value * 100.f))) + L"%", m_fmtSub.Get(),
+                 {d.left + 98.f, d.top + 8.f, d.left + 150.f, d.top + 28.f}, rest * 0.55f);
+            Slider({d.left + 12.f, d.top + 32.f, d.right - 12.f, d.top + 50.f}, m_brightFill.value, 0, rest);
         }
         // media
         Module(m_rcMedia, rest);
@@ -1143,9 +1169,10 @@ void ControlCenter::Render() {
             Glyph(m_onAc ? kGCharging : kGBattery, m_fmtGlyph.Get(), {m_rcFoot.left + 4.f, m_rcFoot.top, m_rcFoot.left + 28.f,
                                                                     m_rcFoot.bottom},
                   White(rest * 0.75f));
-            Text(b, m_fmtSub.Get(), {m_rcFoot.left + 32.f, m_rcFoot.top, m_rcFoot.right - 110.f, m_rcFoot.bottom}, rest * 0.7f);
+            Text(b, m_fmtSub.Get(), {m_rcFoot.left + 32.f, m_rcFoot.top, m_rcFoot.right - 146.f, m_rcFoot.bottom}, rest * 0.7f);
         }
-        // screen tools: Text Extractor and Color Picker
+        // screen tools: Screenshot, Text Extractor and Color Picker
+        Glyph(kGCamera, m_fmtGlyph.Get(), m_rcShot, White(rest * 0.8f));
         Glyph(static_cast<wchar_t>(0xE8E9), m_fmtGlyph.Get(), {m_rcFoot.right - 106.f, m_rcFoot.top, m_rcFoot.right - 72.f, m_rcFoot.bottom},
               White(rest * 0.8f));
         Glyph(static_cast<wchar_t>(0xE790), m_fmtGlyph.Get(), {m_rcFoot.right - 70.f, m_rcFoot.top, m_rcFoot.right - 36.f, m_rcFoot.bottom},

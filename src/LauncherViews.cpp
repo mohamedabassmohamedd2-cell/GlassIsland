@@ -267,23 +267,71 @@ constexpr float kSpotW = 760.f, kSpotTop = 132.f, kSpotBarH = 60.f, kSpotChipsH 
 const wchar_t* const kChipLabels[] = {L"Apps", L"Files", L"Settings", L"Tools", L"Web"};
 constexpr wchar_t kChipGlyphs[] = {0xE71D, 0xE8B7, 0xE713, 0xE90F, 0xE774};
 
-// Orbit: a compact glass hub that rises from the Start button. Everything is laid out from the
-// bottom up, so as the card grows it reveals its contents instead of sliding them:
-//   header   time, date and a greeting; Settings and Power on the right
-//   pinned   a 5 x 3 grid of pinned apps, "All apps" beside the heading
-//   scopes   Files / Settings / Tools / Web: apps and settings never mix in one list
-//   search   the field, at the very bottom, nearest the button that opened it
-// Typing swaps the header and grid for a short result list; the scopes and the field stay put.
-constexpr float kOrbitW = 336.f, kOrbitBarH = 44.f, kOrbitHeadH = 52.f, kOrbitSecH = 26.f, kOrbitCellH = 66.f,
-                kOrbitScopeH = 36.f, kOrbitR = 16.f, kOrbitPad = 12.f;
-constexpr int kOrbitCols = 4, kOrbitGridRows = 3, kOrbitMaxRows = 7;
-constexpr float kOrbitGridH = kOrbitGridRows * kOrbitCellH;
-const wchar_t* const kOrbitScopes[] = {L"Files", L"Settings", L"Tools", L"Web"};  // chips 1..4
-// All apps, in place of the header and grid: a title row and an A-Z list
+// Orbit: a compact glass card that rises from the Start button. Laid out top-down inside its
+// full height, so as the card grows upward it uncovers its contents instead of sliding them:
+//   head     the search field; the account picture and the time on the right
+//   chips    All / Pinned / Recent / Tools (while typing: All / Files / Settings / Web)
+//   body     a 4 x 4 grid of pinned tiles and "Recent & Shortcuts", or the results, or All apps
+//   bar      Power, Sleep, Lock, Settings and "Show all apps"
+// The height never changes while it is open, so the field never jumps as you type.
+constexpr float kOrbitW = 420.f, kOrbitPad = 16.f, kOrbitR = 16.f, kOrbitHeadH = 40.f, kOrbitChipH = 28.f,
+                kOrbitTileH = 72.f, kOrbitGap = 8.f, kOrbitBarH = 48.f, kOrbitRecentRowH = 44.f;
+constexpr int kOrbitCols = 4, kOrbitMaxRows = 9;
+constexpr float kOrbitHeadT = kOrbitPad, kOrbitChipT = kOrbitHeadT + kOrbitHeadH + 12.f,
+                kOrbitBodyT = kOrbitChipT + kOrbitChipH + 12.f,
+                kOrbitGridH = 4 * kOrbitTileH + 3 * kOrbitGap,
+                kOrbitRecentH = 34.f + 3 * kOrbitRecentRowH + 4.f,
+                kOrbitBodyB = kOrbitBodyT + kOrbitGridH + 12.f + kOrbitRecentH,
+                kOrbitBarT = kOrbitBodyB + 12.f, kOrbitH = kOrbitBarT + kOrbitBarH + kOrbitPad;
+// All apps, in place of the chips and body: a title row and an A-Z list
 constexpr float kOrbitAllTitleH = 44.f, kOrbitAllSecH = 30.f, kOrbitAllCellH = 64.f, kOrbitAllRailW = 18.f;
 constexpr int kOrbitAllCols = 4;
-constexpr float kOrbitAllListH = kOrbitHeadH + kOrbitSecH + kOrbitGridH - kOrbitAllTitleH;
+constexpr float kOrbitAllListT = kOrbitChipT + kOrbitAllTitleH, kOrbitAllListH = kOrbitBodyB - kOrbitAllListT;
 constexpr float kOrbitAllGridW = kOrbitW - 2.f * kOrbitPad - kOrbitAllRailW;
+const wchar_t* const kOrbitTabs[] = {L"All", L"Pinned", L"Recent", L"Tools"};
+const wchar_t* const kOrbitScopeNames[] = {L"All", L"Files", L"Settings", L"Web"};
+const wchar_t* const kOrbitScopePrefix[] = {L"", L"file: ", L"set: ", L"web: "};
+constexpr float kOrbitChipW[] = {52.f, 78.f, 76.f, 66.f};
+
+int OrbitScopeOf(const std::wstring& q) {  // which scope chip the typed prefix selects
+    for (int i = 1; i < 4; ++i) {
+        std::wstring pre = kOrbitScopePrefix[i];
+        pre.pop_back();  // "file:" with or without the space
+        if (q.rfind(pre, 0) == 0) return i;
+    }
+    return 0;
+}
+
+// Every Orbit rectangle, from the card's left edge and its bottom (the full height, not the
+// animating one)
+struct OrbitGeo {
+    float L, R, T;
+    D2D1_RECT_F field, avatar, time, body, bar;
+    D2D1_RECT_F chip[4];
+};
+OrbitGeo MakeOrbitGeo(float left, float bottom) {
+    OrbitGeo g{};
+    g.T = bottom - kOrbitH;
+    g.L = left + kOrbitPad;
+    g.R = left + kOrbitW - kOrbitPad;
+    const float ht = g.T + kOrbitHeadT;
+    g.field = {g.L, ht, g.R - 132.f, ht + kOrbitHeadH};
+    g.avatar = {g.R - 120.f, ht + 5.f, g.R - 90.f, ht + 35.f};
+    g.time = {g.R - 82.f, ht, g.R, ht + kOrbitHeadH};
+    float x = g.L;
+    for (int i = 0; i < 4; ++i) {
+        g.chip[i] = {x, g.T + kOrbitChipT, x + kOrbitChipW[i], g.T + kOrbitChipT + kOrbitChipH};
+        x += kOrbitChipW[i] + 8.f;
+    }
+    g.body = {g.L, g.T + kOrbitBodyT, g.R, g.T + kOrbitBodyB};
+    g.bar = {g.L, g.T + kOrbitBarT, g.R, g.T + kOrbitBarT + kOrbitBarH};
+    return g;
+}
+D2D1_RECT_F OrbitTile(const OrbitGeo& g, int n) {
+    const float w = (g.R - g.L - 3.f * kOrbitGap) / kOrbitCols;
+    const float x = g.L + (n % kOrbitCols) * (w + kOrbitGap), y = g.body.top + (n / kOrbitCols) * (kOrbitTileH + kOrbitGap);
+    return {x, y, x + w, y + kOrbitTileH};
+}
 
 int LetterSlot(const std::wstring& name) {  // 0 "#", 1..26 A..Z
     const wchar_t up = name.empty() ? L'#' : static_cast<wchar_t>(towupper(name[0]));
@@ -336,9 +384,7 @@ void Launcher::PlaceOrbit() {
 
 float Launcher::SpotTargetH() const {
     if (Orbit()) {
-        if (m_query.empty()) return kOrbitHeadH + kOrbitSecH + kOrbitGridH + kOrbitScopeH + kOrbitBarH + 6.f;
-        const int rows = std::min(static_cast<int>(m_results.size()), kOrbitMaxRows);
-        return kOrbitBarH + kOrbitScopeH + (rows ? rows * kRowH + 14.f : 0.f);
+        return kOrbitH;
     }
     if (m_query.empty()) return kSpotBarH + kSpotChipsH;
     if (m_results.empty()) return kSpotBarH;
@@ -347,7 +393,7 @@ float Launcher::SpotTargetH() const {
 
 D2D1_RECT_F Launcher::SpotPanel() const {
     if (Orbit()) {  // grows upwards from just above the taskbar
-        const float h = std::max(m_spotH.value, kOrbitBarH);
+        const float h = std::max(m_spotH.value, kOrbitHeadH + 2.f * kOrbitPad);
         const float left = std::clamp(m_orbitX - kOrbitW / 2.f, 12.f, std::max(12.f, m_lpW - kOrbitW - 12.f));
         const float bottom = m_orbitBottom > 0.f ? m_orbitBottom : m_lpH - 60.f;
         return {left, bottom - h, left + kOrbitW, bottom};
@@ -371,20 +417,23 @@ float Launcher::OrbitAllLetterY(int letter) const {
 void Launcher::BuildHitsSpot() {
     const D2D1_RECT_F p = SpotPanel();
     if (Orbit()) {
-        const float barT = p.bottom - kOrbitBarH, scopeT = barT - kOrbitScopeH;
-        m_hits.push_back({Part::Search, 0, {p.left, barT, p.right, p.bottom}});
-        {  // the scopes: four even pills
-            const float w = (kOrbitW - 2.f * kOrbitPad - 3.f * 6.f) / 4.f;
+        const OrbitGeo g = MakeOrbitGeo(p.left, p.bottom);
+        m_hits.push_back({Part::Search, 0, g.field});
+        m_hits.push_back({Part::User, 0, {g.avatar.left, g.field.top, g.R, g.field.bottom}});
+        {  // the bar: Power, Sleep, Lock, Settings; "Show all apps" (or Back) on the right
+            const float by = (g.bar.top + g.bar.bottom) / 2.f - 18.f;
+            const Part parts[] = {Part::Power, Part::PowerAct, Part::PowerAct, Part::SettingsBtn};
+            const int idx[] = {0, 1, 0, 0};  // PowerAct 1 = Sleep, 0 = Lock
             for (int i = 0; i < 4; ++i) {
-                const float x = p.left + kOrbitPad + i * (w + 6.f);
-                m_hits.push_back({Part::Chip, i + 1, {x, scopeT + 6.f, x + w, scopeT + 34.f}});
+                const float x = g.L + 8.f + i * 44.f;
+                m_hits.push_back({parts[i], idx[i], {x, by, x + 36.f, by + 36.f}});
             }
+            m_hits.push_back({m_orbitAll ? Part::BackBtn : Part::Chip, 0, {g.R - 136.f, by, g.R - 6.f, by + 36.f}});
         }
         if (m_query.empty() && m_orbitAll) {
-            const float listB = scopeT - 2.f, listT = listB - kOrbitAllListH, titleT = listT - kOrbitAllTitleH;
-            m_hits.push_back({Part::BackBtn, 0, {p.left + kOrbitPad, titleT + 8.f, p.left + kOrbitPad + 96.f, titleT + 36.f}});
+            const float listT = g.T + kOrbitAllListT, listB = listT + kOrbitAllListH;
             const OrbitAllLayout l = LayoutOrbitAll(m_apps);
-            const float gx = p.left + kOrbitPad, gy = listT + 4.f - m_scroll.value;
+            const float gx = g.L, gy = listT + 4.f - m_scroll.value;
             const float cellW = kOrbitAllGridW / kOrbitAllCols;
             for (const auto& c : l.cells) {
                 const float y = gy + c.y;
@@ -392,29 +441,39 @@ void Launcher::BuildHitsSpot() {
                     m_hits.push_back({Part::AllApp, c.app, {gx + c.x + 2.f, std::max(y + 2.f, listT), gx + c.x + cellW - 2.f,
                                                             std::min(y + kOrbitAllCellH - 2.f, listB)}});
             }
-            const float railL = p.right - kOrbitPad - kOrbitAllRailW + 4.f, slot = (kOrbitAllListH - 8.f) / 27.f;
+            const float railL = g.R - kOrbitAllRailW + 4.f, slot = (kOrbitAllListH - 8.f) / 27.f;
             for (int k = 0; k < 27; ++k)
                 m_hits.push_back({Part::PageDot, k, {railL, listT + 4.f + k * slot, p.right - 4.f, listT + 4.f + (k + 1) * slot}});
             return;
         }
+        for (int i = 0; i < 4; ++i) m_hits.push_back({Part::Category, i, g.chip[i]});
         if (m_query.empty()) {
-            const float gridB = scopeT - 2.f, gridT = gridB - kOrbitGridH, secT = gridT - kOrbitSecH, headT = secT - kOrbitHeadH;
-            const float cellW = (kOrbitW - 2.f * kOrbitPad) / kOrbitCols;
-            int shown = 0;
-            for (int i = 0; i < static_cast<int>(m_pins.size()) && shown < kOrbitCols * kOrbitGridRows; ++i) {
-                if (!FindApp(m_pins[i])) continue;
-                const float x = p.left + kOrbitPad + (shown % kOrbitCols) * cellW, y = gridT + (shown / kOrbitCols) * kOrbitCellH;
-                m_hits.push_back({Part::Pin, i, {x + 2.f, y + 2.f, x + cellW - 2.f, y + kOrbitCellH - 2.f}});
-                ++shown;
+            if (m_orbitTab <= 1) {  // pinned tiles: 4 x 4 under All, as many as fit under Pinned
+                const int cap = m_orbitTab == 0 ? 16 : 20;
+                int shown = 0;
+                for (int i = 0; i < static_cast<int>(m_pins.size()) && shown < cap; ++i) {
+                    if (!FindApp(m_pins[i])) continue;
+                    m_hits.push_back({Part::Pin, i, OrbitTile(g, shown)});
+                    ++shown;
+                }
             }
-            m_hits.push_back({Part::Chip, 0, {p.right - kOrbitPad - 84.f, secT + 2.f, p.right - kOrbitPad, secT + kOrbitSecH - 2.f}});
-            const float by = headT + (kOrbitHeadH - 28.f) / 2.f;
-            m_hits.push_back({Part::Power, 0, {p.right - kOrbitPad - 28.f, by, p.right - kOrbitPad, by + 28.f}});
-            m_hits.push_back({Part::SettingsBtn, 0, {p.right - kOrbitPad - 62.f, by, p.right - kOrbitPad - 34.f, by + 28.f}});
+            if (m_orbitTab == 0 || m_orbitTab == 2) {  // recent files: three in the card, or a full list
+                const float top = m_orbitTab == 0 ? g.body.top + kOrbitGridH + 12.f + 34.f : g.body.top + 40.f;
+                const int cap = m_orbitTab == 0 ? 3 : 9;
+                for (int i = 0; i < static_cast<int>(m_recent.size()) && i < cap; ++i)
+                    m_hits.push_back({Part::Recent, i, {g.L + 6.f, top + i * kOrbitRecentRowH, g.R - 6.f, top + (i + 1) * kOrbitRecentRowH}});
+            }
+            if (m_orbitTab == 3) {  // tools: four big tiles
+                const float w = (g.R - g.L - kOrbitGap) / 2.f, h = 96.f;
+                for (int i = 0; i < 4; ++i) {
+                    const float x = g.L + (i % 2) * (w + kOrbitGap), y = g.body.top + (i / 2) * (h + kOrbitGap);
+                    m_hits.push_back({Part::Tool, i, {x, y, x + w, y + h}});
+                }
+            }
             return;
         }
         const int rows = std::min(static_cast<int>(m_results.size()), kOrbitMaxRows);
-        const float y0 = scopeT - 6.f - rows * kRowH;
+        const float y0 = g.body.top + 2.f;
         for (int i = 0; i < rows; ++i)
             m_hits.push_back({Part::Result, i, {p.left + 8.f, y0 + i * kRowH, p.right - 8.f, y0 + (i + 1) * kRowH}});
         return;
@@ -527,23 +586,26 @@ void Launcher::RenderSpot() {
     m_ctx->DrawRoundedRectangle(Theme::Round({{panel.left + 0.5f, panel.top + 0.5f, panel.right - 0.5f, panel.bottom - 0.5f}, radius, radius}),
                                 m_solid.Get(), 1.f);
 
-    // the bar: a big magnifier, the query and a caret
-    const D2D1_RECT_F bar = Orbit() ? D2D1_RECT_F{panel.left, panel.bottom - kOrbitBarH, panel.right, panel.bottom}
-                                    : D2D1_RECT_F{panel.left, panel.top, panel.right, panel.top + kSpotBarH};
-    if (Orbit()) {  // the field: an inset pill that takes the accent edge while you type
-        const D2D1_RECT_F f{bar.left + kOrbitPad, bar.top + 3.f, bar.right - kOrbitPad, bar.bottom - 9.f};
-        const float fr = (f.bottom - f.top) / 2.f;
+    // the bar: a magnifier, the query and a caret. Orbit's is an inset field at the top of the card.
+    D2D1_RECT_F bar = D2D1_RECT_F{panel.left, panel.top, panel.right, panel.top + kSpotBarH};
+    D2D1_RECT_F glyphRc{bar.left + 14.f, bar.top, bar.left + 58.f, bar.bottom};
+    D2D1_RECT_F tr{bar.left + 62.f, bar.top, bar.right - 20.f, bar.bottom};
+    if (Orbit()) {  // the field takes the accent edge while you type
+        const OrbitGeo g = MakeOrbitGeo(panel.left, panel.bottom);
+        bar = g.field;
+        const float fr = (bar.bottom - bar.top) / 2.f;
         m_solid->SetColor(White(0.07f * a));
-        m_ctx->FillRoundedRectangle(Theme::Round({f, fr, fr}), m_solid.Get());
-        m_solid->SetColor(m_query.empty() ? White(0.10f * a) : Theme::Accent(0.75f * a));
-        m_ctx->DrawRoundedRectangle(Theme::Round({{f.left + 0.5f, f.top + 0.5f, f.right - 0.5f, f.bottom - 0.5f}, fr, fr}), m_solid.Get(), 1.f);
+        m_ctx->FillRoundedRectangle(Theme::Round({bar, fr, fr}), m_solid.Get());
+        m_solid->SetColor(m_query.empty() ? White(0.12f * a) : Theme::Accent(0.75f * a));
+        m_ctx->DrawRoundedRectangle(Theme::Round({{bar.left + 0.5f, bar.top + 0.5f, bar.right - 0.5f, bar.bottom - 0.5f}, fr, fr}), m_solid.Get(), 1.f);
+        glyphRc = {bar.left + 6.f, bar.top, bar.left + 40.f, bar.bottom};
+        tr = {bar.left + 42.f, bar.top, bar.right - 14.f, bar.bottom};
     }
-    DrawGlyph(kGlyphSearch, m_fmtGlyphBig.Get(), {bar.left + 14.f, bar.top, bar.left + 58.f, bar.bottom}, a * 0.75f);
-    const D2D1_RECT_F tr{bar.left + 62.f, bar.top, bar.right - 20.f, bar.bottom};
+    DrawGlyph(kGlyphSearch, (Orbit() ? m_fmtGlyph : m_fmtGlyphBig).Get(), glyphRc, a * 0.75f);
     const bool focused = GetForegroundWindow() == m_hwnd;
     float tw = 0.f;
     if (m_query.empty()) {
-        DrawText(Orbit() ? L"Search apps" : L"Spotlight Search", m_fmtSearch.Get(), tr, a * 0.45f);
+        DrawText(Orbit() ? L"Search apps\u2026" : L"Spotlight Search", Orbit() ? m_fmtTitle.Get() : m_fmtSearch.Get(), tr, a * 0.45f);
     } else {
         ComPtr<IDWriteTextLayout> layout;
         if (SUCCEEDED(m_renderer.DWrite()->CreateTextLayout(m_query.c_str(), static_cast<UINT32>(m_query.size()),
@@ -568,18 +630,21 @@ void Launcher::RenderSpot() {
     }
 
     if (Orbit()) {
-        const D2D1_RECT_F area{panel.left, panel.top, panel.right, bar.top};
-        m_ctx->PushAxisAlignedClip({area.left, area.top, area.right, area.bottom}, D2D1_ANTIALIAS_MODE_ALIASED);
-        DrawOrbitHome(area, a);  // scopes always; header and pinned grid when the field is empty
-        if (!m_query.empty() && !m_results.empty()) {
+        const OrbitGeo g = MakeOrbitGeo(panel.left, panel.bottom);
+        m_ctx->PushAxisAlignedClip({panel.left, panel.top, panel.right, panel.bottom}, D2D1_ANTIALIAS_MODE_ALIASED);
+        DrawOrbitHome({panel.left, g.T, panel.right, panel.bottom}, a);  // head, chips, bar; tiles when the field is empty
+        if (!m_query.empty()) {
             const float ra = a * std::clamp(m_search.value, 0.f, 1.f);
-            const int rows = std::min(static_cast<int>(m_results.size()), kOrbitMaxRows);
-            const float y0 = bar.top - kOrbitScopeH - 6.f - rows * kRowH;
-            m_ctx->PushAxisAlignedClip({area.left, area.top, area.right, bar.top - kOrbitScopeH + 2.f}, D2D1_ANTIALIAS_MODE_ALIASED);
-            m_ctx->SetTransform(L10n::Local(D2D1::Matrix3x2F::Translation(panel.left - 16.f, y0 - kTop + drop), m_lpW));
-            DrawResults(ra, kOrbitW + 20.f);
-            m_ctx->SetTransform(L10n::Local(D2D1::Matrix3x2F::Translation(0.f, drop), m_lpW));
-            m_ctx->PopAxisAlignedClip();
+            if (m_results.empty()) {
+                DrawText(L"No matches", m_fmtLabel.Get(), {g.L, g.body.top + 40.f, g.R, g.body.top + 64.f}, 0.5f * a);
+            } else {
+                const float y0 = g.body.top + 2.f;
+                m_ctx->PushAxisAlignedClip(g.body, D2D1_ANTIALIAS_MODE_ALIASED);
+                m_ctx->SetTransform(L10n::Local(D2D1::Matrix3x2F::Translation(panel.left - 16.f, y0 - kTop + drop), m_lpW));
+                DrawResults(ra, kOrbitW + 20.f);
+                m_ctx->SetTransform(L10n::Local(D2D1::Matrix3x2F::Translation(0.f, drop), m_lpW));
+                m_ctx->PopAxisAlignedClip();
+            }
         }
         m_ctx->PopAxisAlignedClip();
         m_ctx->SetTransform(D2D1::Matrix3x2F::Identity());
@@ -625,48 +690,79 @@ void Launcher::RenderSpot() {
     m_wantIcons.clear();
 }
 
-// Orbit's hub: the scope pills always; when the field is empty, the header (time, date, a
-// greeting, Settings and Power) and the pinned grid above them. Laid out from the bottom up.
+// Orbit's card: the account picture and time beside the field, the chips, the bar, and under the
+// chips the pinned tiles with "Recent & Shortcuts" (or the Pinned, Recent and Tools views, or
+// All apps). `area` spans the card's full height.
 void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
     if (al <= 0.01f) return;
+    const OrbitGeo g = MakeOrbitGeo(area.left, area.bottom);
     const auto hovered = [&](Part part, int index) { return m_hoverPart == part && m_hoverIndex == index; };
+    const auto card = [&](const D2D1_RECT_F& rc, float r, float fill, float rim) {
+        m_solid->SetColor(White(fill * al));
+        m_ctx->FillRoundedRectangle(Theme::Round({rc, r, r}), m_solid.Get());
+        m_solid->SetColor(White(rim * al));
+        m_ctx->DrawRoundedRectangle(Theme::Round({{rc.left + 0.5f, rc.top + 0.5f, rc.right - 0.5f, rc.bottom - 0.5f}, r, r}), m_solid.Get(), 1.f);
+    };
+
+    {  // the account picture and the time
+        const D2D1_RECT_F pic = g.avatar;
+        const float cx = Cx(pic), cy = Cy(pic), r = (pic.right - pic.left) / 2.f;
+        ID2D1Bitmap1* bmp = m_userPic.empty() ? nullptr : IconFor(m_userPic);
+        ComPtr<ID2D1BitmapBrush> brush;
+        if (bmp && SUCCEEDED(m_ctx->CreateBitmapBrush(bmp, &brush))) {
+            const D2D1_SIZE_F sz = bmp->GetSize();
+            brush->SetTransform(L10n::Upright(D2D1::Matrix3x2F::Scale(2.f * r / sz.width, 2.f * r / sz.height) *
+                                                  D2D1::Matrix3x2F::Translation(pic.left, pic.top), cx));
+            brush->SetOpacity(al);
+            m_ctx->FillEllipse({{cx, cy}, r, r}, brush.Get());
+        } else {
+            m_solid->SetColor(Theme::Accent(0.85f * al));
+            m_ctx->FillEllipse({{cx, cy}, r, r}, m_solid.Get());
+            const wchar_t initial[2] = {m_user.empty() ? L'?' : static_cast<wchar_t>(towupper(m_user[0])), 0};
+            DrawText(initial, m_fmtLabel.Get(), pic, al);
+        }
+        m_solid->SetColor(White((hovered(Part::User, 0) ? 0.5f : 0.16f) * al));
+        m_ctx->DrawEllipse({{cx, cy}, r + 0.5f, r + 0.5f}, m_solid.Get(), 1.f);
+        SYSTEMTIME st;
+        GetLocalTime(&st);
+        wchar_t t[32]{};
+        GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, TIME_NOSECONDS, &st, nullptr, t, 32);
+        DrawText(t, m_fmtTitle.Get(), g.time, al);
+    }
+
+    // the bar along the bottom
+    card(g.bar, 12.f, 0.045f, 0.07f);
     for (const Hit& h : m_hits) {
-        if (h.part == Part::Chip && h.index >= 1 && h.index <= 4) {  // scopes
-            static const wchar_t* const kPrefix[] = {L"", L"file:", L"set:", L"tools", L"web:"};
-            const bool on = m_query.rfind(kPrefix[h.index], 0) == 0 && !m_query.empty();
-            const float r = (h.rc.bottom - h.rc.top) / 2.f;
-            m_solid->SetColor(on ? Theme::Accent(0.30f * al) : White((hovered(Part::Chip, h.index) ? 0.12f : 0.05f) * al));
-            m_ctx->FillRoundedRectangle(Theme::Round({h.rc, r, r}), m_solid.Get());
-            m_solid->SetColor(on ? Theme::Accent(0.8f * al) : White(0.08f * al));
-            m_ctx->DrawRoundedRectangle(Theme::Round({{h.rc.left + 0.5f, h.rc.top + 0.5f, h.rc.right - 0.5f, h.rc.bottom - 0.5f}, r, r}),
-                                        m_solid.Get(), 1.f);
-            DrawText(kOrbitScopes[h.index - 1], m_fmtLabel.Get(), h.rc, (on ? 1.f : 0.8f) * al);
+        wchar_t glyph = 0;
+        if (h.part == Part::Power) glyph = kGlyphPower;
+        else if (h.part == Part::PowerAct) glyph = h.index == 1 ? 0xE708 : 0xE72E;  // Sleep (moon), Lock
+        else if (h.part == Part::SettingsBtn) glyph = kGlyphSettings;
+        if (glyph) {
+            if (hovered(h.part, h.index)) {
+                m_solid->SetColor(White(0.10f * al));
+                m_ctx->FillRoundedRectangle(Theme::Round({h.rc, 10.f, 10.f}), m_solid.Get());
+            }
+            DrawGlyph(glyph, m_fmtGlyph.Get(), h.rc, 0.9f * al);
+        } else if ((h.part == Part::Chip && h.index == 0) || h.part == Part::BackBtn) {
+            if (hovered(h.part, h.index)) {
+                m_solid->SetColor(White(0.08f * al));
+                m_ctx->FillRoundedRectangle(Theme::Round({h.rc, 10.f, 10.f}), m_solid.Get());
+            }
+            DrawText(h.part == Part::BackBtn ? L"\u2039  Back" : L"Show all apps  \u203A", m_fmtLabel.Get(), h.rc, 0.8f * al);
         }
     }
-    if (!m_query.empty()) return;
 
-    if (m_orbitAll) {  // All apps: a title row with the way back, then an A-Z list with letter marks
-        const float scopeT = area.bottom - kOrbitScopeH, listB = scopeT - 2.f, listT = listB - kOrbitAllListH,
-                    titleT = listT - kOrbitAllTitleH;
-        for (const Hit& h : m_hits) {
-            if (h.part != Part::BackBtn) continue;
-            const float r = (h.rc.bottom - h.rc.top) / 2.f;
-            m_solid->SetColor(White((hovered(Part::BackBtn, 0) ? 0.14f : 0.06f) * al));
-            m_ctx->FillRoundedRectangle(Theme::Round({h.rc, r, r}), m_solid.Get());
-            DrawText(L"\u2039  Pinned", m_fmtLabel.Get(), h.rc, 0.85f * al);
-        }
-        {
-            int count = 0;
-            for (const AppEntry& e : m_apps) count += e.id.empty() ? 0 : 1;
-            DrawText(L"All apps", m_fmtHeader.Get(), {area.left + kOrbitPad + 110.f, titleT + 8.f, area.right - 90.f, titleT + 36.f}, 0.9f * al);
-            DrawText(std::to_wstring(count) + L" apps", m_fmtSub.Get(), {area.right - kOrbitPad - 70.f, titleT + 8.f, area.right - kOrbitPad, titleT + 36.f},
-                     0.5f * al);
-        }
+    if (m_query.empty() && m_orbitAll) {  // All apps: a title row, then an A-Z list with letter marks
+        const float listT = g.T + kOrbitAllListT, listB = listT + kOrbitAllListH, titleT = g.T + kOrbitChipT;
+        int count = 0;
+        for (const AppEntry& e : m_apps) count += e.id.empty() ? 0 : 1;
+        DrawText(L"All apps", m_fmtTitle.Get(), {g.L + 2.f, titleT, g.R - 90.f, titleT + 30.f}, 0.95f * al);
+        DrawText(std::to_wstring(count) + L" apps", m_fmtSub.Get(), {g.R - 70.f, titleT + 2.f, g.R, titleT + 30.f}, 0.5f * al);
         m_solid->SetColor(White(0.07f * al));
-        m_ctx->FillRectangle({area.left + kOrbitPad, listT - 1.f, area.right - kOrbitPad, listT}, m_solid.Get());
+        m_ctx->FillRectangle({g.L, listT - 1.f, g.R, listT}, m_solid.Get());
         const OrbitAllLayout lay = LayoutOrbitAll(m_apps);
-        const float gx = area.left + kOrbitPad, gy = listT + 4.f - m_scroll.value, cellW = kOrbitAllGridW / kOrbitAllCols;
-        m_ctx->PushAxisAlignedClip({area.left, listT, area.right - kOrbitPad - kOrbitAllRailW, listB}, D2D1_ANTIALIAS_MODE_ALIASED);
+        const float gx = g.L, gy = listT + 4.f - m_scroll.value, cellW = kOrbitAllGridW / kOrbitAllCols;
+        m_ctx->PushAxisAlignedClip({area.left, listT, g.R - kOrbitAllRailW, listB}, D2D1_ANTIALIAS_MODE_ALIASED);
         int current = 0;  // the section at the top of the view, lit on the rail
         for (int k = 0; k < 27; ++k) {
             if (lay.letterY[k] < 0.f) continue;
@@ -674,7 +770,6 @@ void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
             const float y = gy + lay.letterY[k];
             if (y + kOrbitAllSecH < listT || y > listB) continue;
             const wchar_t l[2] = {k == 0 ? L'#' : static_cast<wchar_t>(L'A' + k - 1), 0};
-            // the section heading: a small accent tag and a hairline running to the edge
             const D2D1_RECT_F tag{gx + 2.f, y + 7.f, gx + 24.f, y + 25.f};
             m_solid->SetColor(Theme::Accent(0.22f * al));
             m_ctx->FillRoundedRectangle(Theme::Round({tag, 6.f, 6.f}), m_solid.Get());
@@ -688,28 +783,20 @@ void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
             if (y + kOrbitAllCellH < listT || y > listB) continue;
             const AppEntry& app = m_apps[c.app];
             const D2D1_RECT_F cell{gx + c.x + 2.f, y + 2.f, gx + c.x + cellW - 2.f, y + kOrbitAllCellH - 2.f};
-            if (hovered(Part::AllApp, c.app)) {
-                m_solid->SetColor(White(0.09f * al));
-                m_ctx->FillRoundedRectangle(Theme::Round({cell, 8.f, 8.f}), m_solid.Get());
-                m_solid->SetColor(White(0.08f * al));
-                m_ctx->DrawRoundedRectangle(Theme::Round({{cell.left + 0.5f, cell.top + 0.5f, cell.right - 0.5f, cell.bottom - 0.5f}, 8.f, 8.f}),
-                                            m_solid.Get(), 1.f);
-            }
+            if (hovered(Part::AllApp, c.app)) card(cell, 10.f, 0.09f, 0.08f);
             const float cx = (cell.left + cell.right) / 2.f;
             DrawIcon(L"app:" + app.id, {cx - 14.f, cell.top + 6.f, cx + 14.f, cell.top + 34.f}, al);
             DrawText(app.name, m_fmtLabel.Get(), {cell.left + 3.f, cell.top + 38.f, cell.right - 3.f, cell.top + 55.f}, 0.88f * al);
         }
         m_ctx->PopAxisAlignedClip();
-        // the A-Z rail: letters that have apps are bright, the one in view takes the accent
-        for (const Hit& h : m_hits) {
+        for (const Hit& h : m_hits) {  // the A-Z rail
             if (h.part != Part::PageDot || h.index < 0 || h.index > 26) continue;
             const int k = h.index;
             const wchar_t l[2] = {k == 0 ? L'#' : static_cast<wchar_t>(L'A' + k - 1), 0};
             const bool has = lay.letterY[k] >= 0.f, on = k == current;
             if (on) {
-                const float cx = (h.rc.left + h.rc.right) / 2.f, cy = (h.rc.top + h.rc.bottom) / 2.f;
                 m_solid->SetColor(Theme::Accent(0.9f * al));
-                m_ctx->FillEllipse(D2D1::Ellipse({cx, cy}, 6.5f, 6.5f), m_solid.Get());
+                m_ctx->FillEllipse(D2D1::Ellipse({Cx(h.rc), Cy(h.rc)}, 6.5f, 6.5f), m_solid.Get());
             }
             m_solid->SetColor(on ? White(al) : White((has ? (hovered(Part::PageDot, k) ? 0.95f : 0.6f) : 0.2f) * al));
             L10n::DrawText(m_ctx, l, 1, m_fmtRail.Get(), h.rc, m_solid.Get());
@@ -717,58 +804,67 @@ void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
         return;
     }
 
-    const float scopeT = area.bottom - kOrbitScopeH, gridT = scopeT - 2.f - kOrbitGridH, secT = gridT - kOrbitSecH,
-                headT = secT - kOrbitHeadH;
-    const float L = area.left + kOrbitPad, R = area.right - kOrbitPad;
-    // header: the time, big; under it the date and a greeting
-    SYSTEMTIME st;
-    GetLocalTime(&st);
-    wchar_t t[32]{}, d[64]{};
-    GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, TIME_NOSECONDS, &st, nullptr, t, 32);
-    GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &st, L"dddd d MMMM", d, 64, nullptr);
-    const wchar_t* greet = st.wHour < 5 ? L"Good night" : st.wHour < 12 ? L"Good morning" : st.wHour < 18 ? L"Good afternoon" : L"Good evening";
-    DrawText(t, m_fmtOrbitTime.Get(), {L, headT + 5.f, R - 70.f, headT + 29.f}, al);
-    DrawText(std::wstring(d) + L"  \u00B7  " + greet, m_fmtSub.Get(), {L + 1.f, headT + 29.f, R - 70.f, headT + 46.f}, 0.6f * al);
-    for (const Hit& h : m_hits) {  // Settings and Power: round glass buttons
-        if (h.part != Part::Power && h.part != Part::SettingsBtn) continue;
-        const float cx = Cx(h.rc), cy = Cy(h.rc), r = (h.rc.right - h.rc.left) / 2.f;
-        m_solid->SetColor(White((hovered(h.part, h.index) ? 0.14f : 0.06f) * al));
-        m_ctx->FillEllipse(D2D1::Ellipse({cx, cy}, r, r), m_solid.Get());
-        DrawGlyph(h.part == Part::Power ? kGlyphPower : kGlyphSettings, m_fmtGlyph.Get(), h.rc, 0.9f * al);
-    }
-    // a hairline under the header
-    m_solid->SetColor(White(0.07f * al));
-    m_ctx->FillRectangle({L, secT - 1.f, R, secT}, m_solid.Get());
-    // "Pinned" and the All apps pill
-    DrawText(L"Pinned", m_fmtHeader.Get(), {L + 2.f, secT + 4.f, L + 160.f, secT + kOrbitSecH}, 0.85f * al);
+    // the chips: home views while the field is empty, search scopes while typing
+    const int scope = OrbitScopeOf(m_query);
     for (const Hit& h : m_hits) {
-        if (h.part != Part::Chip || h.index != 0) continue;
+        if (h.part != Part::Category || h.index < 0 || h.index > 3) continue;
+        const bool on = m_query.empty() ? m_orbitTab == h.index : scope == h.index;
         const float r = (h.rc.bottom - h.rc.top) / 2.f;
-        m_solid->SetColor(White((hovered(Part::Chip, 0) ? 0.14f : 0.06f) * al));
-        m_ctx->FillRoundedRectangle(Theme::Round({h.rc, r, r}), m_solid.Get());
-        DrawText(L"All apps  \u203A", m_fmtLabel.Get(), h.rc, 0.85f * al);
+        card(h.rc, r, on ? 0.16f : (hovered(Part::Category, h.index) ? 0.09f : 0.04f), on ? 0.16f : 0.08f);
+        DrawText(m_query.empty() ? kOrbitTabs[h.index] : kOrbitScopeNames[h.index], m_fmtLabel.Get(), h.rc, (on ? 1.f : 0.75f) * al);
     }
-    // the grid: icon over name, a soft tile under the mouse
+    if (!m_query.empty()) return;
+
+    // pinned tiles: an icon over its name on a soft glass card
     int shown = 0;
     for (const Hit& h : m_hits) {
         if (h.part != Part::Pin || h.index >= static_cast<int>(m_pins.size())) continue;
         const AppEntry* app = FindApp(m_pins[h.index]);
         if (!app) continue;
         ++shown;
-        if (hovered(Part::Pin, h.index)) {
-            m_solid->SetColor(White(0.09f * al));
-            m_ctx->FillRoundedRectangle(Theme::Round({h.rc, 8.f, 8.f}), m_solid.Get());
-            m_solid->SetColor(White(0.08f * al));
-            m_ctx->DrawRoundedRectangle(Theme::Round({{h.rc.left + 0.5f, h.rc.top + 0.5f, h.rc.right - 0.5f, h.rc.bottom - 0.5f}, 8.f, 8.f}),
-                                        m_solid.Get(), 1.f);
-        }
+        const bool hot = hovered(Part::Pin, h.index);
+        card(h.rc, 10.f, hot ? 0.10f : 0.045f, hot ? 0.14f : 0.07f);
         const float cx = Cx(h.rc);
-        DrawIcon(L"app:" + app->id, {cx - 15.f, h.rc.top + 7.f, cx + 15.f, h.rc.top + 37.f}, al);
-        DrawText(app->name, m_fmtLabel.Get(), {h.rc.left + 3.f, h.rc.top + 40.f, h.rc.right - 3.f, h.rc.top + 57.f}, 0.88f * al);
+        DrawIcon(L"app:" + app->id, {cx - 16.f, h.rc.top + 10.f, cx + 16.f, h.rc.top + 42.f}, al);
+        DrawText(app->name, m_fmtLabel.Get(), {h.rc.left + 4.f, h.rc.top + 47.f, h.rc.right - 4.f, h.rc.top + 64.f}, 0.9f * al);
     }
-    if (!shown && !m_apps.empty())
+    if (!shown && m_orbitTab <= 1 && !m_apps.empty())
         DrawText(L"Right-click an app in All apps to pin it here", m_fmtLabel.Get(),
-                 {L, gridT + kOrbitGridH / 2.f - 10.f, R, gridT + kOrbitGridH / 2.f + 10.f}, 0.5f * al);
+                 {g.L, g.body.top + 120.f, g.R, g.body.top + 140.f}, 0.5f * al);
+
+    // Recent & Shortcuts: a card under the tiles, or the whole body in the Recent view
+    if (m_orbitTab == 0 || m_orbitTab == 2) {
+        const float top = m_orbitTab == 0 ? g.body.top + kOrbitGridH + 12.f : g.body.top;
+        int rows = 0;
+        for (const Hit& h : m_hits) rows += h.part == Part::Recent ? 1 : 0;
+        const D2D1_RECT_F box{g.L, top, g.R, m_orbitTab == 0 ? g.body.bottom : top + 40.f + std::max(rows, 1) * kOrbitRecentRowH + 8.f};
+        card(box, 12.f, 0.04f, 0.07f);
+        DrawText(m_orbitTab == 0 ? L"Recent & Shortcuts" : L"Recent", m_fmtHeader.Get(), {box.left + 14.f, top + 8.f, box.right - 14.f, top + 30.f}, 0.75f * al);
+        for (const Hit& h : m_hits) {
+            if (h.part != Part::Recent || h.index >= static_cast<int>(m_recent.size())) continue;
+            const FileEntry& f = m_recent[h.index];
+            if (hovered(Part::Recent, h.index)) {
+                m_solid->SetColor(White(0.08f * al));
+                m_ctx->FillRoundedRectangle(Theme::Round({h.rc, 8.f, 8.f}), m_solid.Get());
+            }
+            DrawIcon(f.path, {h.rc.left + 8.f, h.rc.top + 8.f, h.rc.left + 36.f, h.rc.top + 36.f}, al);
+            DrawText(f.name, m_fmtTitle.Get(), {h.rc.left + 46.f, h.rc.top + 4.f, h.rc.right - 8.f, h.rc.top + 24.f}, al);
+            DrawText(f.folder, m_fmtSub.Get(), {h.rc.left + 46.f, h.rc.top + 23.f, h.rc.right - 8.f, h.rc.bottom - 2.f}, 0.5f * al);
+        }
+        if (!rows) DrawText(L"Nothing opened recently", m_fmtLabel.Get(), {box.left, top + 44.f, box.right, top + 66.f}, 0.45f * al);
+    }
+
+    if (m_orbitTab == 3) {  // tools: a big glyph over its name
+        static const wchar_t* const kTools[] = {L"Text Extractor", L"Color Picker", L"Clipboard", L"Windows Settings"};
+        static const wchar_t kToolGlyph[] = {0xE8A9, 0xE790, 0xE77F, 0xE713};
+        for (const Hit& h : m_hits) {
+            if (h.part != Part::Tool || h.index < 0 || h.index > 3) continue;
+            const bool hot = hovered(Part::Tool, h.index);
+            card(h.rc, 12.f, hot ? 0.10f : 0.045f, hot ? 0.14f : 0.07f);
+            DrawGlyph(kToolGlyph[h.index], m_fmtGlyphBig.Get(), {h.rc.left, h.rc.top + 18.f, h.rc.right, h.rc.top + 52.f}, 0.9f * al);
+            DrawText(kTools[h.index], m_fmtLabel.Get(), {h.rc.left + 6.f, h.rc.top + 58.f, h.rc.right - 6.f, h.rc.top + 78.f}, 0.9f * al);
+        }
+    }
 }
 
 // The Bento rail on the right of the app grid: date, recent files, tool tiles, power.

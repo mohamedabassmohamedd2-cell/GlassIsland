@@ -156,7 +156,7 @@ private:
 
     // layout (panel DIP)
     float m_h = 400.f, m_maxH = 480.f;
-    D2D1_RECT_F m_rcConn{}, m_rcDark{}, m_rcFocus{}, m_rcShot{}, m_rcNight{}, m_rcPower{}, m_rcMic{}, m_rcCast{}, m_rcProject{}, m_rcDisplay{}, m_rcSound{}, m_rcMedia{}, m_rcFoot{};
+    D2D1_RECT_F m_rcConn{}, m_rcHot{}, m_rcPlane{}, m_rcDark{}, m_rcFocus{}, m_rcShot{}, m_rcNight{}, m_rcPower{}, m_rcMic{}, m_rcCast{}, m_rcProject{}, m_rcDisplay{}, m_rcSound{}, m_rcMedia{}, m_rcFoot{};
 
     // motion
     Spring m_open, m_expand, m_volFill, m_brightFill, m_press;

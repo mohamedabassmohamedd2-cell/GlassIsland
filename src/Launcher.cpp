@@ -506,6 +506,7 @@ void Launcher::Open() {
         m_backdrop->SetActive(m_bdTarget, true);
         m_spotGrid = false;
         m_orbitAll = false;
+        m_orbitTab = 0;
         m_qlLive = false;
         ApplyLpFrame();
         if (Orbit()) PlaceOrbit();
@@ -1249,6 +1250,23 @@ void Launcher::ActivateHit(const Hit& h) {
         m_hoverPart = Part::None;
         BuildHits();
         Kick();
+        return;
+    }
+    if (Orbit() && h.part == Part::Category && h.index >= 0 && h.index < 4) {
+        if (m_query.empty()) {  // a home view
+            m_orbitTab = h.index;
+            m_hoverPart = Part::None;
+            BuildHits();
+            Kick();
+        } else {  // a search scope: keep the words, swap the prefix
+            static const wchar_t* const kPre[] = {L"", L"file: ", L"set: ", L"web: "};
+            std::wstring rest = m_query;
+            for (const wchar_t* pre : {L"file:", L"set:", L"web:"})
+                if (rest.rfind(pre, 0) == 0) rest.erase(0, wcslen(pre));
+            while (!rest.empty() && rest[0] == L' ') rest.erase(0, 1);
+            const std::wstring q = kPre[h.index] + rest;
+            SetQuery(q);
+        }
         return;
     }
     switch (h.part) {

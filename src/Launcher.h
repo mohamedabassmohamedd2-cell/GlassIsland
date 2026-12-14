@@ -156,6 +156,7 @@ private:
     bool Orbit() const { return m_settings.launcherStyle == 3; }
     float m_orbitX = 0.f, m_orbitBottom = 0.f;  // Orbit: where it rises from (DIP, above the Start button)
     void PlaceOrbit();
+    int m_orbitTab = 0;       // Orbit, field empty: 0 All, 1 Pinned, 2 Recent, 3 Tools
     bool m_orbitAll = false;  // Orbit: "All apps" shows as a scrolling list inside the hub
     float OrbitAllMaxScroll() const;
     float OrbitAllLetterY(int letter) const;  // 0 = "#", 1..26 = A..Z: where that section starts in the list
