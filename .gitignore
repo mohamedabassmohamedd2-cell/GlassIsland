@@ -8,6 +8,3 @@
 .vscode/
 *.user
 *.suo
-
-# Not part of GlassIsland: a separate lab report kept in this folder
-/Lab8/
