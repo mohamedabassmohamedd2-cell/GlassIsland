@@ -92,6 +92,11 @@ std::string LiveServer::Handle(const std::string& line) {
         }
     }
     if (j.strings.count("action")) a.action = Wide(j.strings["action"], 2048);
+    // "app": whose dock icon gets the progress ring (exe name like "code.exe", or an AUMID)
+    if (j.strings.count("app")) {
+        a.target = Wide(j.strings["app"], 128);
+        for (auto& ch : a.target) ch = static_cast<wchar_t>(towlower(ch));
+    }
     // up to two buttons, each with its own action ("copy:..." text can be a whole error log)
     auto buttonAction = [&](const char* key) {
         if (!j.strings.count(key)) return std::wstring();

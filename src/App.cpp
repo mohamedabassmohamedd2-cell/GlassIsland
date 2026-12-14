@@ -293,6 +293,7 @@ bool App::Init(HINSTANCE instance) {
         return {};
     };
     m_nc.onCounts = [this](const std::map<std::wstring, int>& c) { m_dock.SetBadges(c); };
+    m_island.onLivesChanged = [this] { m_dock.SetProgress(m_island.LiveProgress()); };
     m_nc.onWake = [this] { Snapshot(); };
     m_nc.onNewToast = [this](const Toast& t, const IconPixels* icon) {
         if (FocusActive() && !Focus::Allows(m_settings.focusAllow, t.app, t.aumid)) {  // Focus: kept in the center, not shown

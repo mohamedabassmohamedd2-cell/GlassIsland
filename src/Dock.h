@@ -68,6 +68,9 @@ public:
     }
     std::function<void()> onFullscreenHint;  // Explorer reported a fullscreen change
     void SetBadges(const std::map<std::wstring, int>& counts);  // lower-case AUMID -> unread count
+    // progress rings: L"::downloads", or a lower-case exe name / AUMID -> (0..1 or < -1.5 for
+    // indeterminate, update count). Driven by live activities; no timer of its own.
+    void SetProgress(const std::map<std::wstring, std::pair<float, UINT>>& p);
 
 private:
     struct Item;
@@ -140,6 +143,14 @@ private:
     void Render(double now);
     void DrawStart(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float a);
     void DrawSearch(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float a);
+    void DrawFolder(ID2D1DeviceContext* ctx, Item& folder, const D2D1_RECT_F& rc, float a);
+    // folder stacks ([Dock] Folders=Name>key>key|Name>...): built after the pins are loaded
+    void ApplyFolders();
+    std::vector<Item*> FolderMembers(const Item& folder) const;
+    void SaveFolders();
+    void AddToFolder(Item* pin, const std::wstring& folderName);  // empty name: a new folder
+    void TakeOutOfFolder(Item* folder, const std::wstring& key);
+    void Ungroup(Item* folder);
     void UpdateRegion();
 
     float IconSize() const { return m_settings.dockIconSize; }
@@ -169,6 +180,9 @@ private:
     bool m_covered = false, m_filled = false, m_menuOpen = false, m_trashFull = false;
     std::wstring m_downloads;
     std::map<std::wstring, int> m_badges;
+    std::map<std::wstring, std::pair<float, UINT>> m_progress;
+    bool m_revealPending = false;  // hidden dock: waiting for the pointer to rest at the edge
+    const std::pair<float, UINT>* ProgressFor(const Item& it) const;
     DockPopup m_popup;
     HMONITOR m_monitor = nullptr;
     std::thread m_pinThread;
@@ -182,6 +196,8 @@ private:
     std::wstring m_tipText;
     // mouse wheel over a running app: its own volume, shown in the tooltip for a moment
     Item* m_volItem = nullptr;
+    Item* m_openFolder = nullptr;  // the folder whose grid is showing
+    std::vector<std::pair<std::wstring, std::vector<std::wstring>>> m_folders;  // saved: name -> pin keys
     int m_volPct = -1;
     void NudgeVolume(Item* item, int notches);
     ComPtr<IDWriteTextLayout> m_tipLayout;
@@ -213,7 +229,9 @@ private:
 };
 
 struct Dock::Item {
-    enum Kind { kStart, kPinned, kRunning, kDownloads, kTrash, kSearch } kind = kRunning;
+    enum Kind { kStart, kPinned, kRunning, kDownloads, kTrash, kSearch, kFolder } kind = kRunning;
+    bool folded = false;                 // a pin kept in a folder: hidden while it has no windows
+    std::vector<std::wstring> members;   // kFolder: the pins' keys, in order
     std::wstring name, launch, iconSource;
     std::wstring path, aumid;  // lower-case match keys
     std::vector<HWND> windows;  // z-order, topmost first
@@ -231,7 +249,7 @@ struct Dock::Item {
     double bounceStart = 0, bounceEnd = 0;
 
     bool Matches(const std::wstring& wPath, const std::wstring& wAumid) const {
-        if (kind == kStart || kind == kSearch || kind == kDownloads || kind == kTrash) return false;
+        if (kind == kStart || kind == kSearch || kind == kDownloads || kind == kTrash || kind == kFolder) return false;
         if (!aumid.empty() && aumid == wAumid) return true;
         if (path.empty() || wPath.empty()) return false;
         if (path == wPath) return true;

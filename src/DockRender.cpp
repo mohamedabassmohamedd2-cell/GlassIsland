@@ -91,7 +91,7 @@ bool Dock::NeedsTile(IWICBitmap* bmp) {
 }
 
 void Dock::EnsureIcon(Item& it, ID2D1DeviceContext* ctx) {
-    if (it.kind == Item::kStart || it.kind == Item::kSearch) return;
+    if (it.kind == Item::kStart || it.kind == Item::kSearch || it.kind == Item::kFolder) return;
     if (!it.iconWic && !it.iconTried && m_wic) {
         it.iconTried = true;
         auto cached = m_iconCache.find(it.iconSource);
@@ -171,6 +171,26 @@ void Dock::DrawStart(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float a) {
             m_res.solid->SetColor(c);
             ctx->FillRoundedRectangle(Theme::Round({{x, y, x + cell, y + cell}, cell * 0.3f, cell * 0.3f}), m_res.solid.Get());
         }
+}
+
+// A folder stack: a frosted tile holding its first four apps as a 2 x 2 grid.
+void Dock::DrawFolder(ID2D1DeviceContext* ctx, Item& folder, const D2D1_RECT_F& rc, float a) {
+    const float w = rc.right - rc.left, r = w * 0.24f;
+    const D2D1_RECT_F tile{rc.left + w * 0.03f, rc.top + w * 0.03f, rc.right - w * 0.03f, rc.bottom - w * 0.03f};
+    m_res.solid->SetColor(Theme::g_light ? D2D1::ColorF(0.f, 0.f, 0.f, 0.10f * a) : White(0.14f * a));
+    ctx->FillRoundedRectangle(Theme::Round({tile, r, r}), m_res.solid.Get());
+    m_res.solid->SetColor(Theme::g_light ? D2D1::ColorF(0.f, 0.f, 0.f, 0.14f * a) : White(0.22f * a));
+    ctx->DrawRoundedRectangle(Theme::Round({{tile.left + 0.5f, tile.top + 0.5f, tile.right - 0.5f, tile.bottom - 0.5f}, r, r}),
+                              m_res.solid.Get(), 1.f);
+    const std::vector<Item*> m = FolderMembers(folder);
+    const float pad = w * 0.17f, gap = w * 0.07f, cell = (w - 2 * pad - gap) / 2;
+    for (size_t i = 0; i < m.size() && i < 4; ++i) {
+        EnsureIcon(*m[i], ctx);
+        if (!m[i]->icon) continue;
+        const float x = rc.left + pad + (i % 2) * (cell + gap), y = rc.top + pad + (i / 2) * (cell + gap);
+        L10n::DrawBitmap(ctx, m[i]->icon.Get(), {x, y, x + cell, y + cell}, a, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+                         nullptr, nullptr);
+    }
 }
 
 void Dock::DrawSearch(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float a) {
@@ -418,6 +438,8 @@ void Dock::Render(double now) {
             DrawStart(ctx, rc, a);
         } else if (it.kind == Item::kSearch) {
             DrawSearch(ctx, rc, a);
+        } else if (it.kind == Item::kFolder) {
+            DrawFolder(ctx, it, rc, a);
         } else {
             EnsureIcon(it, ctx);
             if (IsWindowsSettings(it)) {
@@ -473,6 +495,37 @@ void Dock::Render(double now) {
                 ctx->FillRoundedRectangle(Theme::Round({br, rb, rb}), m_res.solid.Get());
                 m_res.solid->SetColor(White(a));
                 L10n::DrawText(ctx, n.c_str(), static_cast<UINT32>(n.size()), m_fmtBadge.Get(), br, m_res.solid.Get());
+            }
+        }
+        // progress ring (a download, a build...): a small dial on the icon's lower-right corner
+        if (const auto* pr = ProgressFor(it)) {
+            const float k = it.size / IconSize();
+            const float pr0 = 7.f * k, pcx = rc.right - pr0 * 0.7f, pcy = rc.bottom - pr0 * 0.7f;
+            m_res.solid->SetColor(D2D1::ColorF(0.06f, 0.07f, 0.09f, 0.88f * a));
+            ctx->FillEllipse({{pcx, pcy}, pr0 + 1.6f * k, pr0 + 1.6f * k}, m_res.solid.Get());
+            m_res.solid->SetColor(White(0.22f * a));
+            ctx->DrawEllipse({{pcx, pcy}, pr0 - 0.6f * k, pr0 - 0.6f * k}, m_res.solid.Get(), 1.8f * k);
+            const bool ind = pr->first < -1.5f;
+            const float start = ind ? static_cast<float>(pr->second % 8) * 0.7853982f : 0.f;
+            const float sweep = ind ? 1.5707963f : std::clamp(pr->first, 0.f, 1.f) * 6.2831853f;
+            m_res.solid->SetColor(Theme::Accent(a));
+            const float rr = pr0 - 0.6f * k;
+            if (sweep > 6.28f) {
+                ctx->DrawEllipse({{pcx, pcy}, rr, rr}, m_res.solid.Get(), 1.8f * k);
+            } else if (sweep > 0.02f) {
+                ComPtr<ID2D1Factory> f;
+                ctx->GetFactory(&f);
+                ComPtr<ID2D1PathGeometry> g;
+                ComPtr<ID2D1GeometrySink> sk;
+                if (SUCCEEDED(f->CreatePathGeometry(&g)) && SUCCEEDED(g->Open(&sk))) {
+                    const float end = start + sweep;
+                    sk->BeginFigure({pcx + rr * std::sin(start), pcy - rr * std::cos(start)}, D2D1_FIGURE_BEGIN_HOLLOW);
+                    sk->AddArc({{pcx + rr * std::sin(end), pcy - rr * std::cos(end)}, {rr, rr}, 0.f, D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                                sweep > 3.14159265f ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL});
+                    sk->EndFigure(D2D1_FIGURE_END_OPEN);
+                    sk->Close();
+                    ctx->DrawGeometry(g.Get(), m_res.solid.Get(), 1.8f * k);
+                }
             }
         }
         // running indicator: one dot per window (up to 3); a single window's dot stretches when focused

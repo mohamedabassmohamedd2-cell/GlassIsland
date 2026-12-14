@@ -100,6 +100,23 @@ void Island::UpdateLive(IslandActivity act, bool announce) {
     }
     UpdateTargets();
     Kick();
+    if (onLivesChanged) onLivesChanged();
+}
+
+std::map<std::wstring, std::pair<float, UINT>> Island::LiveProgress() const {
+    std::map<std::wstring, std::pair<float, UINT>> out;
+    for (const auto& l : m_lives) {
+        const std::wstring key = l.act.id.rfind(L"dl:", 0) == 0 ? std::wstring(L"::downloads") : l.act.target;
+        if (key.empty()) continue;
+        auto [it, fresh] = out.try_emplace(key, l.act.progress, l.act.tick);
+        if (!fresh) {  // several at once: indeterminate wins, else the least done
+            auto& v = it->second;
+            if (l.act.progress == IslandActivity::kIndeterminate || v.first == IslandActivity::kIndeterminate)
+                v = {IslandActivity::kIndeterminate, v.second + l.act.tick};
+            else v.first = std::min(v.first, l.act.progress);
+        }
+    }
+    return out;
 }
 
 void Island::DismissLive(const std::wstring& id) {
@@ -114,6 +131,7 @@ void Island::DismissLive(const std::wstring& id) {
         UpdateTargets();
         Kick();
     }
+    if (n != m_lives.size() && onLivesChanged) onLivesChanged();
 }
 
 void Island::ExpireLives() {
@@ -126,6 +144,7 @@ void Island::ExpireLives() {
     if (n != m_lives.size()) {
         UpdateTargets();
         Kick();
+        if (onLivesChanged) onLivesChanged();
     }
 }
 

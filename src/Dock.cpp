@@ -29,7 +29,7 @@ constexpr UINT kMsgAppBar = WM_APP + 30;
 constexpr UINT kMsgIcon = WM_APP + 31;   // lParam: IconResult* from the icon thread
 constexpr UINT kMsgTrash = WM_APP + 34;  // wParam: recycle bin has items
 constexpr UINT_PTR kTimerScan = 1, kTimerHide = 2, kTimerCover = 3, kTimerPreview = 4, kTimerPreviewHide = 5, kTimerPins = 6,
-                    kTimerVolume = 7;
+                    kTimerVolume = 7, kTimerReveal = 8;
 constexpr UINT kMsgPins = WM_APP + 33;
 const wchar_t kRecycleBin[] = L"::{645FF040-5081-101B-9F08-00AA002F954E}";
 constexpr float kPi = 3.14159265f;
@@ -186,6 +186,27 @@ void Dock::WatchPins() {
         CloseHandle(ev);
         RegCloseKey(key);
     });
+}
+
+void Dock::SetProgress(const std::map<std::wstring, std::pair<float, UINT>>& p) {
+    if (p == m_progress) return;
+    m_progress = p;
+    Kick();
+}
+
+const std::pair<float, UINT>* Dock::ProgressFor(const Item& it) const {
+    if (m_progress.empty()) return nullptr;
+    auto find = [&](const std::wstring& k) -> const std::pair<float, UINT>* {
+        auto f = m_progress.find(k);
+        return f == m_progress.end() ? nullptr : &f->second;
+    };
+    if (it.kind == Item::kDownloads) return find(L"::downloads");
+    if (it.kind != Item::kPinned && it.kind != Item::kRunning) return nullptr;
+    if (!it.aumid.empty())
+        if (auto v = find(it.aumid)) return v;
+    if (it.path.empty()) return nullptr;
+    const size_t slash = it.path.find_last_of(L'\\');
+    return find(slash == std::wstring::npos ? it.path : it.path.substr(slash + 1));
 }
 
 void Dock::SetBadges(const std::map<std::wstring, int>& counts) {
@@ -896,7 +917,7 @@ void Dock::SetTipText(const std::wstring& text) {
 
 void Dock::ReloadItems() {
     m_items.clear();
-    m_hover = m_pressed = m_volItem = nullptr;
+    m_hover = m_pressed = m_volItem = m_openFolder = nullptr;
     auto start = std::make_unique<Item>();
     start->kind = Item::kStart;
     start->name = L"Start";
@@ -909,13 +930,14 @@ void Dock::ReloadItems() {
     }
     LoadPins();
     ApplyDockEdits();
+    ApplyFolders();
     if (m_settings.dockStacks) AddStacks();
     for (auto& it : m_items) {
         ConfigureSprings(*it);
         it->scale.SetImmediate(1.f);
         it->press.SetImmediate(1.f);
         it->appear.SetImmediate(0.f);
-        it->appear.target = 1.f;
+        it->appear.target = it->folded ? 0.f : 1.f;
     }
     Rescan();
 }
@@ -1045,6 +1067,95 @@ void WriteList(const wchar_t* key, const std::vector<std::wstring>& v, const std
 
 // The key that names a pin: its launch target (shortcut, exe or shell:AppsFolder\id), lower case.
 static std::wstring PinKey(const std::wstring& launch) { return Lower(launch); }
+
+// ---------------------------------------------------------------- folder stacks
+void Dock::ApplyFolders() {
+    m_folders.clear();
+    for (const std::wstring& entry : ReadList(L"Folders", m_settings.path)) {
+        std::vector<std::wstring> parts;
+        for (size_t a = 0; a <= entry.size();) {
+            size_t b = entry.find(L'>', a);
+            if (b == std::wstring::npos) b = entry.size();
+            parts.push_back(entry.substr(a, b - a));
+            a = b + 1;
+        }
+        if (parts.size() < 2 || parts[0].empty()) continue;
+        m_folders.emplace_back(parts[0], std::vector<std::wstring>(parts.begin() + 1, parts.end()));
+    }
+    for (const auto& [name, keys] : m_folders) {
+        auto first = m_items.end();
+        std::vector<std::wstring> present;
+        for (const std::wstring& k : keys) {
+            auto it = std::find_if(m_items.begin(), m_items.end(), [&](const std::unique_ptr<Item>& p) {
+                return p->kind == Item::kPinned && !p->folded && PinKey(p->launch) == k;
+            });
+            if (it == m_items.end()) continue;
+            (*it)->folded = true;
+            present.push_back(k);
+            if (first == m_items.end() || it < first) first = it;
+        }
+        if (present.empty()) continue;
+        auto f = std::make_unique<Item>();
+        f->kind = Item::kFolder;
+        f->name = name;
+        f->members = std::move(present);
+        m_items.insert(first, std::move(f));
+    }
+}
+
+std::vector<Dock::Item*> Dock::FolderMembers(const Item& folder) const {
+    std::vector<Item*> out;
+    for (const std::wstring& k : folder.members)
+        for (auto& p : m_items)
+            if (p->kind == Item::kPinned && p->folded && PinKey(p->launch) == k) {
+                out.push_back(p.get());
+                break;
+            }
+    return out;
+}
+
+void Dock::SaveFolders() {
+    std::vector<std::wstring> v;
+    for (const auto& [name, keys] : m_folders) {
+        if (keys.empty()) continue;
+        std::wstring e = name;
+        for (const auto& k : keys) e += L">" + k;
+        v.push_back(e);
+    }
+    WriteList(L"Folders", v, m_settings.path);
+}
+
+void Dock::AddToFolder(Item* pin, const std::wstring& folderName) {
+    const std::wstring key = PinKey(pin->launch);
+    for (auto& f : m_folders) f.second.erase(std::remove(f.second.begin(), f.second.end(), key), f.second.end());
+    std::wstring name = folderName;
+    if (name.empty()) {  // "Folder", "Folder 2", ...
+        for (int n = 1;; ++n) {
+            name = n == 1 ? std::wstring(L"Folder") : L"Folder " + std::to_wstring(n);
+            if (std::none_of(m_folders.begin(), m_folders.end(), [&](const auto& f) { return f.first == name; })) break;
+        }
+        m_folders.emplace_back(name, std::vector<std::wstring>{});
+    }
+    for (auto& f : m_folders)
+        if (f.first == name) f.second.push_back(key);
+    SaveFolders();
+    ReloadItems();
+}
+
+void Dock::TakeOutOfFolder(Item* folder, const std::wstring& key) {
+    for (auto& f : m_folders)
+        if (f.first == folder->name) f.second.erase(std::remove(f.second.begin(), f.second.end(), key), f.second.end());
+    SaveFolders();
+    ReloadItems();
+}
+
+void Dock::Ungroup(Item* folder) {
+    const std::wstring name = folder->name;
+    m_folders.erase(std::remove_if(m_folders.begin(), m_folders.end(), [&](const auto& f) { return f.first == name; }),
+                    m_folders.end());
+    SaveFolders();
+    ReloadItems();
+}
 
 void Dock::ApplyDockEdits() {
     const std::vector<std::wstring> hidden = ReadList(L"Hidden", m_settings.path), added = ReadList(L"Added", m_settings.path);
@@ -1203,6 +1314,7 @@ void Dock::Rescan() {
             it->removing = !running;
             it->appear.target = running ? 1.f : 0.f;
         }
+        if (it->folded) it->appear.target = running ? 1.f : 0.f;  // a running app from a folder shows itself
         if (now < it->bounceEnd) {
             if (running)  // the app is up: finish the current hop and land
                 it->bounceEnd = it->bounceStart + std::ceil((now - it->bounceStart) / kHop) * kHop;
@@ -1245,6 +1357,19 @@ void Dock::Launch(Item* it) {
 }
 
 void Dock::Activate(Item* it) {
+    if (it->kind == Item::kFolder) {
+        if (m_popup.IsShown() && m_popup.IsFiles() && m_openFolder == it) {
+            m_popup.Hide();
+            m_openFolder = nullptr;
+        } else {
+            std::vector<std::pair<std::wstring, std::wstring>> apps;
+            for (Item* p : FolderMembers(*it)) apps.emplace_back(p->name, p->launch);
+            const POINT a = PopupAnchor(it);
+            m_popup.ShowApps(it->name, apps, a.x, a.y);
+            m_openFolder = it;
+        }
+        return;
+    }
     if (it->kind == Item::kDownloads) {
         if (m_popup.IsShown() && m_popup.IsFiles()) {
             m_popup.Hide();
@@ -1316,6 +1441,31 @@ void Dock::ItemMenu(Item* it, POINT pt) {
         SetTimer(m_hwnd, kTimerHide, 450, nullptr);
         return;
     }
+    if (it->kind == Item::kFolder) {
+        enum : UINT { kOut = 1, kUngroup = 100 };
+        const std::vector<Item*> members = FolderMembers(*it);
+        std::vector<std::wstring> keys;
+        HMENU menu = CreatePopupMenu();
+        for (size_t i = 0; i < members.size() && i < 20; ++i) {
+            keys.push_back(PinKey(members[i]->launch));
+            AppendMenuW(menu, MF_STRING, kOut + static_cast<UINT>(i), (L"Take out " + members[i]->name).c_str());
+        }
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING, kUngroup, L"Ungroup folder");
+        m_menuOpen = true;
+        m_popup.Hide();
+        SetForegroundWindow(m_menuOwner);
+        const UINT cmd = GlassMenu::Track(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY | TPM_BOTTOMALIGN |
+                                                    TPM_CENTERALIGN, pt.x, pt.y, m_menuOwner);
+        PostMessageW(m_menuOwner, WM_NULL, 0, 0);
+        DestroyMenu(menu);
+        m_menuOpen = false;
+        SetTimer(m_hwnd, kTimerHide, 450, nullptr);
+        if (!Alive(it)) return;
+        if (cmd >= kOut && cmd < kOut + keys.size()) TakeOutOfFolder(it, keys[cmd - kOut]);
+        else if (cmd == kUngroup) Ungroup(it);
+        return;
+    }
     enum : UINT { kWin = 1, kOpen = 100, kClose = 101 };
     const std::vector<HWND> windows = it->windows;  // the item may change while the menu is open
     Item* target = it;
@@ -1330,6 +1480,19 @@ void Dock::ItemMenu(Item* it, POINT pt) {
         AppendMenuW(menu, MF_STRING, kOpen, windows.empty() ? (L"Open " + it->name).c_str() : L"New window");
     enum : UINT { kRemove = 102, kKeep = 103 };
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    enum : UINT { kNewFolder = 104, kToFolder = 110, kOutOfFolder = 105 };
+    std::vector<std::wstring> folderNames;
+    if (it->kind == Item::kPinned) {
+        if (it->folded) {
+            AppendMenuW(menu, MF_STRING, kOutOfFolder, L"Take out of folder");
+        } else {
+            for (const auto& f : m_folders)
+                if (!f.second.empty() && folderNames.size() < 6) folderNames.push_back(f.first);
+            for (size_t i = 0; i < folderNames.size(); ++i)
+                AppendMenuW(menu, MF_STRING, kToFolder + static_cast<UINT>(i), (L"Add to " + folderNames[i]).c_str());
+            AppendMenuW(menu, MF_STRING, kNewFolder, L"Add to new folder");
+        }
+    }
     if (it->kind == Item::kPinned) AppendMenuW(menu, MF_STRING, kRemove, L"Remove from Dock");
     else if (it->kind == Item::kRunning && (!it->path.empty() || !it->aumid.empty())) AppendMenuW(menu, MF_STRING, kKeep, L"Keep in Dock");
     if (!windows.empty())
@@ -1357,6 +1520,18 @@ void Dock::ItemMenu(Item* it, POINT pt) {
         RemoveFromDock(target);
     } else if (cmd == kKeep && Alive(target)) {
         KeepInDock(target);
+    } else if (cmd == kNewFolder && Alive(target)) {
+        AddToFolder(target, L"");
+    } else if (cmd >= kToFolder && cmd < kToFolder + folderNames.size() && Alive(target)) {
+        AddToFolder(target, folderNames[cmd - kToFolder]);
+    } else if (cmd == kOutOfFolder && Alive(target)) {
+        const std::wstring key = PinKey(target->launch);
+        for (auto& p : m_items)
+            if (p->kind == Item::kFolder &&
+                std::find(p->members.begin(), p->members.end(), key) != p->members.end()) {
+                TakeOutOfFolder(p.get(), key);
+                break;
+            }
     }
 }
 
@@ -1491,6 +1666,15 @@ LRESULT Dock::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         }
         m_mouseX = GET_X_LPARAM(lp) / s;
         m_mouseY = GET_Y_LPARAM(lp) / s;
+        // hidden: brushing the bottom edge on the way to a scrollbar shouldn't pop the dock up;
+        // it comes back once the pointer rests there for a moment
+        if (!m_hovered && m_settings.dockHide != 0 && m_showA.target < 0.5f) {
+            if (!m_revealPending) {
+                m_revealPending = true;
+                SetTimer(m_hwnd, kTimerReveal, 180, nullptr);
+            }
+            return 0;
+        }
         if (!m_hovered) {
             m_hovered = true;
             m_backdrop->SetFast(m_bdTarget, true);
@@ -1505,6 +1689,10 @@ LRESULT Dock::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_MOUSELEAVE:
+        if (m_revealPending) {
+            m_revealPending = false;
+            KillTimer(m_hwnd, kTimerReveal);
+        }
         m_tracking = m_hovered = false;
         m_backdrop->SetFast(m_bdTarget, false);
         if (m_pressed && Alive(m_pressed)) m_pressed->press.target = 1.f;
@@ -1529,7 +1717,7 @@ LRESULT Dock::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             pressed->press.velocity += 2.5f;  // springs back past full size: a soft "boing"
             if (pressed == hit) {
                 KillTimer(m_hwnd, kTimerPreview);
-                if (pressed->kind != Item::kDownloads) m_popup.Hide();
+                if (pressed->kind != Item::kDownloads && pressed->kind != Item::kFolder) m_popup.Hide();
                 Activate(pressed);
             }
         }
@@ -1562,6 +1750,22 @@ LRESULT Dock::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         case kTimerScan:
             Rescan();
             break;
+        case kTimerReveal: {
+            KillTimer(m_hwnd, kTimerReveal);
+            m_revealPending = false;
+            POINT pt;
+            RECT wr;
+            if (GetCursorPos(&pt) && GetWindowRect(m_hwnd, &wr) && PtInRect(&wr, pt) && WindowFromPoint(pt) == m_hwnd &&
+                !m_hovered) {
+                m_hovered = true;
+                m_backdrop->SetFast(m_bdTarget, true);
+                KillTimer(m_hwnd, kTimerHide);
+                UpdateShown();
+                RefreshTrash();
+                if (onWake) onWake();
+            }
+            break;
+        }
         case kTimerVolume:
             KillTimer(m_hwnd, kTimerVolume);
             m_volItem = nullptr;
@@ -1581,7 +1785,7 @@ LRESULT Dock::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             KillTimer(m_hwnd, kTimerPreview);
             if (m_hovered && m_hover && Alive(m_hover) && !m_hover->windows.empty()) {
                 const POINT a = PopupAnchor(m_hover);
-                m_popup.ShowWindows(m_hover->windows, a.x, a.y);
+                m_popup.ShowWindows(m_hover->windows, a.x, a.y, m_hover->launch);
             }
             break;
         case kTimerPreviewHide:

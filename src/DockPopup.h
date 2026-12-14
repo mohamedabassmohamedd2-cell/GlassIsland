@@ -21,8 +21,12 @@ public:
     ~DockPopup();
     bool Create(HINSTANCE instance, Gpu* gpu, const Settings& settings);
     void ApplySettings(const Settings& settings) { m_settings = settings; }
-    void ShowWindows(const std::vector<HWND>& windows, int anchorX, int bottomY);
+    // newLaunch: what "New window" starts (the app's own launch path); empty = no such tile
+    void ShowWindows(const std::vector<HWND>& windows, int anchorX, int bottomY, const std::wstring& newLaunch = {});
     void ShowFiles(const std::wstring& title, const std::wstring& folder, int anchorX, int bottomY);
+    // a dock folder stack: these apps (name, launch target) in a grid; click one to start it
+    void ShowApps(const std::wstring& title, const std::vector<std::pair<std::wstring, std::wstring>>& apps, int anchorX,
+                  int bottomY);
     void Hide();
     bool IsShown() const { return m_hwnd && m_open.target > 0.5f; }
     bool IsFiles() const { return m_files; }
@@ -68,7 +72,14 @@ private:
     std::vector<Cell> m_cells;
     std::wstring m_title, m_folder;
     int m_hoverCell = -1;
-    bool m_hoverClose = false, m_hoverFooter = false;
+    bool m_hoverClose = false, m_hoverFooter = false, m_hoverNew = false;
+    std::wstring m_newLaunch;   // windows mode: the "New window" tile's target (empty = none)
+    D2D1_RECT_F m_newRc{};
+    int m_anchorX = 0, m_bottomY = 0;
+    bool OnNewTile(float x, float y) const;
+    float FootH() const;  // files grid footer ("Open in File Explorer"); none for an app folder
+    void ShowGrid(const std::vector<std::pair<std::wstring, std::wstring>>& cells, int anchorX, int bottomY);
+    void CloseCell(int cell);  // close that window, then show the rest (or hide when none are left)
 
     std::map<std::wstring, IconPixels> m_iconPx;
     std::map<std::wstring, ComPtr<ID2D1Bitmap1>> m_iconBmp;

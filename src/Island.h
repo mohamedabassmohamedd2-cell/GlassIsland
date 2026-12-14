@@ -5,6 +5,7 @@
 #include <wincodec.h>
 #include <array>
 #include <functional>
+#include <map>
 #include <string>
 #include <oleidl.h>
 #include <vector>
@@ -93,6 +94,11 @@ public:
     // Live Activities: show (announce) or quietly update the activity with this id.
     void UpdateLive(IslandActivity activity, bool announce);
     void DismissLive(const std::wstring& id);
+    // Ongoing live progress by owner, for the dock's rings: L"::downloads" for browser downloads,
+    // else the activity's "app" (lower-case exe name or AUMID). value: 0..1 or kIndeterminate;
+    // second: the update count, which turns an indeterminate ring one step per update.
+    std::map<std::wstring, std::pair<float, UINT>> LiveProgress() const;
+    std::function<void()> onLivesChanged;
     bool HasLive(const std::wstring& id) const;
     void SetBattery(int percent, bool charging);    // resting "battery" content
     void SetCpuLoad(float load);                    // resting "pulse dot" content (0..1)
