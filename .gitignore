@@ -1,0 +1,13 @@
+# Build output (rebuild with .\build.ps1, package with .\package.ps1)
+/build/
+/dist/
+/out/
+
+# Editors and IDEs
+.vs/
+.vscode/
+*.user
+*.suo
+
+# Not part of GlassIsland: a separate lab report kept in this folder
+/Lab8/

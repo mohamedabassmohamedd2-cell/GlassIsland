@@ -1,0 +1,1052 @@
+// Launcher: Quick Look, Launchpad and Spotlight layouts.
+#include "GlassMenu.h"
+#include "Launcher.h"
+#include "LauncherCalc.h"
+#include "LauncherSearch.h"
+#include "L10n.h"
+#include "Convert.h"
+#include "Theme.h"
+#include <windowsx.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <powrprof.h>
+#define SECURITY_WIN32
+#include <security.h>
+#include <secext.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <ctime>
+#include <cwctype>
+#include "Log.h"
+#include <tlhelp32.h>
+#include <mutex>
+#include <thread>
+#include <atomic>
+#include "LauncherInternal.h"
+
+using namespace LauncherDetail;
+
+// =============================================================== Quick Look
+
+std::wstring Launcher::QuickLookTarget() const {
+    if (m_query.empty()) {  // home: the recent file under the mouse
+        if (m_hoverPart == Part::Recent && m_hoverIndex >= 0 && m_hoverIndex < static_cast<int>(m_recent.size()))
+            return m_recent[m_hoverIndex].path;
+        return {};
+    }
+    if (m_sel >= 0 && m_sel < static_cast<int>(m_results.size())) {
+        const Result& r = m_results[m_sel];
+        if (r.kind == Kind::File || r.kind == Kind::Folder) return r.target;
+    }
+    return {};
+}
+
+void Launcher::OpenQuickLook(const std::wstring& path) {
+    if (path.empty() || !m_hwnd || (path == m_qlPath && m_qlA.target > 0.f)) return;
+    m_qlPath = path;
+    ++m_qlGen;  // a slower load for the previous file is ignored when it arrives
+    m_ql.reset();
+    m_qlBmp.Reset();
+    m_qlA.target = 1.f;
+    QuickLook::LoadAsync(m_hwnd, kMsgQuickLook, path, m_qlGen);
+    Kick();
+}
+
+void Launcher::CloseQuickLook() {
+    if (m_qlA.target == 0.f) return;
+    m_qlA.target = 0.f;
+    ++m_qlGen;
+    Kick();
+}
+
+D2D1_RECT_F Launcher::QuickLookRect() const { return {kM + 16.f, kM + 20.f, kW - kM - 16.f, kH - kM - 16.f}; }
+
+void Launcher::DrawQuickLook(float a) {
+    // the launcher dims behind the preview card, which scales up from 94%
+    m_solid->SetColor(Theme::Card(0.55f * a));
+    m_ctx->FillRoundedRectangle(Theme::Round({{kM, kM, kW - kM, kH - kM}, kR, kR}), m_solid.Get());
+    const D2D1_RECT_F card = QuickLookRect();
+    const float cx = (card.left + card.right) / 2, cy = (card.top + card.bottom) / 2;
+    const float sc = 0.94f + 0.06f * std::clamp(m_qlA.value, 0.f, 1.1f);
+    D2D1_MATRIX_3X2_F base;
+    m_ctx->GetTransform(&base);
+    m_ctx->SetTransform(D2D1::Matrix3x2F::Scale(sc, sc, {cx, cy}) * base);
+
+    m_solid->SetColor(Theme::Card(0.97f * a));
+    m_ctx->FillRoundedRectangle(Theme::Round({card, 20, 20}), m_solid.Get());
+    m_solid->SetColor(White(0.14f * a));
+    m_ctx->DrawRoundedRectangle(Theme::Round({card, 20, 20}), m_solid.Get(), 1.f);
+
+    const float L = card.left + 22, R = card.right - 22;
+    const std::wstring name = m_ql ? m_ql->name : m_qlPath.substr(m_qlPath.find_last_of(L"\\/") + 1);
+    DrawText(name, m_fmtTitle.Get(), {L, card.top + 14, R, card.top + 38}, a);
+    if (m_ql) DrawText(m_ql->info, m_fmtSub.Get(), {L, card.top + 38, R, card.top + 58}, 0.6f * a);
+    const D2D1_RECT_F body{L, card.top + 70, R, card.bottom - 44};
+    m_solid->SetColor(White(0.05f * a));
+    m_ctx->FillRoundedRectangle(Theme::Round({body, 12, 12}), m_solid.Get());
+
+    if (!m_ql) {
+        DrawText(L"Loading\u2026", m_fmtLabel.Get(), body, 0.5f * a);
+    } else if (!m_ql->lines.empty()) {
+        m_ctx->PushAxisAlignedClip(body, D2D1_ANTIALIAS_MODE_ALIASED);
+        float y = body.top + 10;
+        for (const auto& line : m_ql->lines) {
+            if (y > body.bottom - 16) break;
+            DrawText(line, m_fmtMono.Get(), {body.left + 12, y, body.right - 12, y + 17}, 0.85f * a);
+            y += 17.f;
+        }
+        m_ctx->PopAxisAlignedClip();
+    } else if (!m_ql->px.empty()) {
+        if (!m_qlBmp || m_qlBmpGen != m_renderer.Generation()) {
+            m_qlBmp.Reset();
+            const auto props = D2D1::BitmapProperties1(
+                D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+            m_ctx->CreateBitmap({m_ql->w, m_ql->h}, m_ql->px.data(), m_ql->w * 4, props, &m_qlBmp);
+            m_qlBmpGen = m_renderer.Generation();
+        }
+        if (m_qlBmp) {
+            const float bw = body.right - body.left - 24, bh = body.bottom - body.top - 24;
+            const float s = std::min({bw / m_ql->w, bh / m_ql->h, 2.f});  // small icons don't blow up into mush
+            const float w = m_ql->w * s, h = m_ql->h * s, mx = (body.left + body.right) / 2, my = (body.top + body.bottom) / 2;
+            L10n::DrawBitmap(m_ctx, m_qlBmp.Get(), {mx - w / 2, my - h / 2, mx + w / 2, my + h / 2}, a,
+                              D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, nullptr);
+        }
+    } else {
+        DrawText(L"No preview", m_fmtLabel.Get(), body, 0.5f * a);
+    }
+    DrawText(L"Space  close     \u21B5  open     Ctrl+\u21B5  show in folder     \u2191\u2193  next", m_fmtLabel.Get(),
+             {L, card.bottom - 38, R, card.bottom - 12}, 0.5f * a);
+    m_ctx->SetTransform(base);
+}
+
+// =============================================================== Launchpad (Phase 20.7)
+// Every app on a full-screen grid of pages over a dimmed, heavily blurred desktop, like the
+// Mac's Launchpad: it zooms in as it opens, the wheel / arrow keys / dots turn pages, a click
+// on empty space puts it away, and typing searches (apps, settings, files, maths, the web)
+// in a column under the search field.
+
+void Launcher::LpGrid(float& left, float& top, float& cellW, float& cellH) const {
+    // Bento: the grid fills the left of the card, the rail takes the right
+    const float gridW = std::max(300.f, GridRight() - 32.f), gridH = std::max(200.f, m_lpH - 124.f - 64.f);
+    cellW = gridW / LpCols();
+    cellH = std::min(gridH / LpRows(), cellW * 0.95f);
+    left = 32.f;
+    top = 124.f + (gridH - cellH * LpRows()) / 2.f;  // below the search field and the tabs
+}
+
+int Launcher::LpPages() const {
+    const int n = static_cast<int>(m_lpOrder.size());
+    return std::max(1, (n + LpCols() * LpRows() - 1) / (LpCols() * LpRows()));
+}
+
+void Launcher::LpGoPage(int page) {
+    const int clamped = std::clamp(page, 0, LpPages() - 1);
+    if (clamped != page) m_page.velocity += (page > clamped ? -1.f : 1.f) * 1.2f;  // rubber-band at the ends
+    m_page.target = static_cast<float>(clamped);
+    m_hoverPart = Part::None;  // the grid moved under the pointer
+    m_hlA.target = 0.f;
+    Kick();
+}
+
+void Launcher::BuildHitsLp() {
+    m_hits.clear();
+    if (SpotMode()) {
+        BuildHitsSpot();
+        return;
+    }
+    // Folders and pins come first; remaining apps retain their A-Z order.
+    m_lpOrder.clear();
+    std::vector<char> used(m_apps.size(), 0);
+    for (size_t fi = 0; fi < m_folders.size(); ++fi) {
+        bool valid = false;
+        for (const auto& id : m_folders[fi].apps)
+            for (size_t i = 0; i < m_apps.size(); ++i)
+                if (!used[i] && m_apps[i].id == id) { used[i] = 1; valid = true; }
+        if (valid) m_lpOrder.push_back(-static_cast<int>(fi) - 1);
+    }
+    for (const std::wstring& id : m_pins)
+        for (size_t i = 0; i < m_apps.size(); ++i)
+            if (!used[i] && m_apps[i].id == id) {
+                m_lpOrder.push_back(static_cast<int>(i));
+                used[i] = 1;
+                break;
+            }
+    for (size_t i = 0; i < m_apps.size(); ++i)
+        if (!used[i]) m_lpOrder.push_back(static_cast<int>(i));
+    if (m_lpCat > 0) {  // a filter pill is on: folders step aside, only that kind of app stays
+        std::vector<int> kept;
+        for (int item : m_lpOrder) {
+            if (item < 0) continue;
+            const AppEntry& app = m_apps[item];
+            const bool keep = m_lpCat == 1 ? IsPinned(app.id) : LauncherSearch::InTab(m_lpCat, LauncherSearch::AppCategory(app.lower + L" " + Lower(app.id)));
+            if (keep) kept.push_back(item);
+        }
+        m_lpOrder = std::move(kept);
+    }
+
+    const bool spotlight = false;  // Spotlight has its own layout (BuildHitsSpot)
+    const D2D1_RECT_F search{32.f, 30.f, 32.f + 380.f, 72.f};  // Bento header: search on the left
+    m_hits.push_back({Part::Search, 0, search});
+    if (spotlight && m_query.empty()) return;
+    if (!m_query.empty()) {
+        const D2D1_POINT_2F o = LpColumn();
+        for (int i = 0; i < static_cast<int>(m_results.size()); ++i)
+            m_hits.push_back({Part::Result, i, Offset({24.f, kTop + i * kRowH, (m_sel >= 0 && m_sel < static_cast<int>(m_results.size()) && m_results[m_sel].kind == Kind::File && m_results[m_sel].target == m_qlPath && m_qlA.value > 0.005f ? 338.f : kPanelW - 12.f), kTop + (i + 1) * kRowH}, o.x, o.y)});
+        return;
+    }
+    if (m_openFolder < 0 && !spotlight) {  // filter pills under the search field
+        float total = 0.f;
+        std::vector<float> widths;
+        for (const wchar_t* c : kCategories) {
+            const std::wstring label = L10n::Tr(std::wstring_view(c));
+            ComPtr<IDWriteTextLayout> l;
+            DWRITE_TEXT_METRICS tm{};
+            if (SUCCEEDED(m_renderer.DWrite()->CreateTextLayout(label.c_str(), static_cast<UINT32>(label.size()), m_fmtLabel.Get(),
+                                                                1000.f, 30.f, &l)))
+                l->GetMetrics(&tm);
+            widths.push_back(tm.widthIncludingTrailingWhitespace + 26.f);
+            total += widths.back() + 6.f;
+        }
+        float x = 32.f;  // tabs under the search field, left-aligned
+        for (int i = 0; i < static_cast<int>(widths.size()); ++i) {
+            m_hits.push_back({Part::Category, i, {x, 86.f, x + widths[i] - 8.f, 114.f}});
+            x += widths[i] + 2.f;
+        }
+        // the rail: recent files, tool tiles, power
+        const float rx = RailX(), rw = 300.f;
+        for (int i = 0; i < 4 && i < static_cast<int>(m_recent.size()); ++i)
+            m_hits.push_back({Part::Recent, i, {rx, 118.f + i * 52.f, rx + rw, 166.f + i * 52.f}});
+        const float ty = 118.f + 4 * 52.f + 44.f, tw = (rw - 10.f) / 2.f;
+        for (int i = 0; i < 4; ++i) {
+            const float x0 = rx + (i % 2) * (tw + 10.f), y0 = ty + (i / 2) * 74.f;
+            m_hits.push_back({Part::Tool, i, {x0, y0, x0 + tw, y0 + 64.f}});
+        }
+        const float pw = (rw - 4 * 8.f) / 5.f, py = m_lpH - 28.f - 48.f;
+        for (int i = 0; i < 5; ++i) m_hits.push_back({Part::PowerAct, i, {rx + i * (pw + 8.f), py, rx + i * (pw + 8.f) + pw, py + 48.f}});
+    }
+    if (m_openFolder >= 0 && m_openFolder < static_cast<int>(m_folders.size())) {
+        const float cardW = 620.f, cardH = 420.f;
+        const float cardX = (m_lpW - cardW) / 2.f, cardY = (m_lpH - cardH) / 2.f;
+        m_hits.push_back({Part::BackBtn, 0, {cardX + cardW - 56.f, cardY + 12.f, cardX + cardW - 16.f, cardY + 48.f}});
+        const auto& folder = m_folders[m_openFolder];
+        for (size_t n = 0; n < folder.apps.size() && n < 12; ++n) {
+            for (size_t ai = 0; ai < m_apps.size(); ++ai)
+                if (m_apps[ai].id == folder.apps[n]) {
+                    const float x = cardX + 30.f + (n % 4) * 140.f;
+                    const float y = cardY + 74.f + (n / 4) * 100.f;
+                    m_hits.push_back({Part::FolderApp, static_cast<int>(ai), {x, y, x + 120.f, y + 90.f}});
+                    break;
+                }
+        }
+        return;
+    }
+    float left, top, cw, ch;
+    LpGrid(left, top, cw, ch);
+    const int per = LpCols() * LpRows(), page = static_cast<int>(std::lround(m_page.target));
+    for (int k = 0; k < per; ++k) {
+        const int at = page * per + k;
+        if (at >= static_cast<int>(m_lpOrder.size())) break;
+        const float x = left + (k % LpCols()) * cw, y = top + (k / LpCols()) * ch;
+        m_hits.push_back({Part::AllApp, m_lpOrder[at], {x + 6.f, y + 4.f, x + cw - 6.f, y + ch - 4.f}});
+    }
+    const int pages = LpPages();
+    if (pages > 1) {
+        const float y = m_lpH - 40.f, x0 = (32.f + GridRight()) / 2 - (pages - 1) * 9.f;
+        for (int i = 0; i < pages; ++i) m_hits.push_back({Part::PageDot, i, {x0 + i * 18.f - 8.f, y - 8.f, x0 + i * 18.f + 8.f, y + 8.f}});
+    }
+}
+
+// =============================================================== Spotlight (v1.0 redesign)
+// macOS 26-style: a wide glass search bar floats near the top of the screen. Empty, it shows
+// quick buttons (Apps, Files, Settings, Tools, Web). As results come in, the same piece of
+// glass grows down into a card: results on the left, a live preview of the selected one on
+// the right. The desktop stays visible around it.
+namespace {
+constexpr float kSpotW = 760.f, kSpotTop = 132.f, kSpotBarH = 60.f, kSpotChipsH = 50.f, kSpotColW = 400.f;
+const wchar_t* const kChipLabels[] = {L"Apps", L"Files", L"Settings", L"Tools", L"Web"};
+constexpr wchar_t kChipGlyphs[] = {0xE71D, 0xE8B7, 0xE713, 0xE90F, 0xE774};
+
+// Orbit: a compact glass hub that rises from the Start button. Everything is laid out from the
+// bottom up, so as the card grows it reveals its contents instead of sliding them:
+//   header   time, date and a greeting; Settings and Power on the right
+//   pinned   a 5 x 3 grid of pinned apps, "All apps" beside the heading
+//   scopes   Files / Settings / Tools / Web: apps and settings never mix in one list
+//   search   the field, at the very bottom, nearest the button that opened it
+// Typing swaps the header and grid for a short result list; the scopes and the field stay put.
+constexpr float kOrbitW = 336.f, kOrbitBarH = 44.f, kOrbitHeadH = 52.f, kOrbitSecH = 26.f, kOrbitCellH = 66.f,
+                kOrbitScopeH = 36.f, kOrbitR = 16.f, kOrbitPad = 12.f;
+constexpr int kOrbitCols = 4, kOrbitGridRows = 3, kOrbitMaxRows = 7;
+constexpr float kOrbitGridH = kOrbitGridRows * kOrbitCellH;
+const wchar_t* const kOrbitScopes[] = {L"Files", L"Settings", L"Tools", L"Web"};  // chips 1..4
+// All apps, in place of the header and grid: a title row and an A-Z list
+constexpr float kOrbitAllTitleH = 44.f, kOrbitAllSecH = 30.f, kOrbitAllCellH = 64.f, kOrbitAllRailW = 18.f;
+constexpr int kOrbitAllCols = 4;
+constexpr float kOrbitAllListH = kOrbitHeadH + kOrbitSecH + kOrbitGridH - kOrbitAllTitleH;
+constexpr float kOrbitAllGridW = kOrbitW - 2.f * kOrbitPad - kOrbitAllRailW;
+
+int LetterSlot(const std::wstring& name) {  // 0 "#", 1..26 A..Z
+    const wchar_t up = name.empty() ? L'#' : static_cast<wchar_t>(towupper(name[0]));
+    return up >= L'A' && up <= L'Z' ? up - L'A' + 1 : 0;
+}
+
+// The All apps sections: per app its cell (x, y from the list's top-left), per letter where its
+// heading sits (-1 = no apps). Apps keep their A-Z order; "#" (digits, symbols) comes first.
+struct OrbitAllLayout {
+    struct Cell { int app; float x, y; };
+    std::vector<Cell> cells;
+    float letterY[27];
+    float total = 0.f;
+};
+OrbitAllLayout LayoutOrbitAll(const std::vector<AppEntry>& apps) {
+    OrbitAllLayout l;
+    std::fill(std::begin(l.letterY), std::end(l.letterY), -1.f);
+    std::vector<int> bySlot[27];
+    for (int i = 0; i < static_cast<int>(apps.size()); ++i)
+        if (!apps[i].id.empty()) bySlot[LetterSlot(apps[i].name)].push_back(i);
+    const float cellW = kOrbitAllGridW / kOrbitAllCols;
+    float y = 0.f;
+    for (int k = 0; k < 27; ++k) {
+        if (bySlot[k].empty()) continue;
+        l.letterY[k] = y;
+        y += kOrbitAllSecH;
+        for (size_t n = 0; n < bySlot[k].size(); ++n)
+            l.cells.push_back({bySlot[k][n], (n % kOrbitAllCols) * cellW, y + (n / kOrbitAllCols) * kOrbitAllCellH});
+        y += ((bySlot[k].size() + kOrbitAllCols - 1) / kOrbitAllCols) * kOrbitAllCellH + 6.f;
+    }
+    l.total = y;
+    return l;
+}
+}  // namespace
+
+void Launcher::PlaceOrbit() {
+    // under the mouse when it came from the taskbar, else centred at the bottom of the screen
+    const float s = m_dpi / 96.f;
+    MONITORINFO mi{sizeof(mi)};
+    GetMonitorInfoW(MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY), &mi);
+    POINT pt{};
+    GetCursorPos(&pt);
+    LONG bottom = mi.rcWork.bottom;
+    APPBARDATA abd{sizeof(abd)};
+    if (SHAppBarMessage(ABM_GETTASKBARPOS, &abd) && abd.uEdge == ABE_BOTTOM) bottom = std::min(bottom, abd.rc.top);
+    const bool fromBar = pt.y >= bottom - 4 && pt.y <= mi.rcMonitor.bottom && pt.x >= mi.rcMonitor.left && pt.x < mi.rcMonitor.right;
+    m_orbitX = fromBar ? (pt.x - mi.rcMonitor.left) / s : m_winW / 2.f;
+    m_orbitBottom = (bottom - mi.rcMonitor.top) / s - 12.f;
+}
+
+float Launcher::SpotTargetH() const {
+    if (Orbit()) {
+        if (m_query.empty()) return kOrbitHeadH + kOrbitSecH + kOrbitGridH + kOrbitScopeH + kOrbitBarH + 6.f;
+        const int rows = std::min(static_cast<int>(m_results.size()), kOrbitMaxRows);
+        return kOrbitBarH + kOrbitScopeH + (rows ? rows * kRowH + 14.f : 0.f);
+    }
+    if (m_query.empty()) return kSpotBarH + kSpotChipsH;
+    if (m_results.empty()) return kSpotBarH;
+    return kSpotBarH + std::max(static_cast<float>(m_results.size()) * kRowH + 20.f, 300.f);
+}
+
+D2D1_RECT_F Launcher::SpotPanel() const {
+    if (Orbit()) {  // grows upwards from just above the taskbar
+        const float h = std::max(m_spotH.value, kOrbitBarH);
+        const float left = std::clamp(m_orbitX - kOrbitW / 2.f, 12.f, std::max(12.f, m_lpW - kOrbitW - 12.f));
+        const float bottom = m_orbitBottom > 0.f ? m_orbitBottom : m_lpH - 60.f;
+        return {left, bottom - h, left + kOrbitW, bottom};
+    }
+    const float h = std::max(m_spotH.value, kSpotBarH);
+    const float left = (m_lpW - kSpotW) / 2.f;
+    return {left, kSpotTop, left + kSpotW, kSpotTop + h};
+}
+
+float Launcher::OrbitAllMaxScroll() const {
+    return std::max(0.f, LayoutOrbitAll(m_apps).total - kOrbitAllListH + 8.f);
+}
+
+float Launcher::OrbitAllLetterY(int letter) const {
+    const OrbitAllLayout l = LayoutOrbitAll(m_apps);
+    for (int k = std::clamp(letter, 0, 26); k < 27; ++k)  // a letter with no apps: the next one that has some
+        if (l.letterY[k] >= 0.f) return l.letterY[k];
+    return l.total;
+}
+
+void Launcher::BuildHitsSpot() {
+    const D2D1_RECT_F p = SpotPanel();
+    if (Orbit()) {
+        const float barT = p.bottom - kOrbitBarH, scopeT = barT - kOrbitScopeH;
+        m_hits.push_back({Part::Search, 0, {p.left, barT, p.right, p.bottom}});
+        {  // the scopes: four even pills
+            const float w = (kOrbitW - 2.f * kOrbitPad - 3.f * 6.f) / 4.f;
+            for (int i = 0; i < 4; ++i) {
+                const float x = p.left + kOrbitPad + i * (w + 6.f);
+                m_hits.push_back({Part::Chip, i + 1, {x, scopeT + 6.f, x + w, scopeT + 34.f}});
+            }
+        }
+        if (m_query.empty() && m_orbitAll) {
+            const float listB = scopeT - 2.f, listT = listB - kOrbitAllListH, titleT = listT - kOrbitAllTitleH;
+            m_hits.push_back({Part::BackBtn, 0, {p.left + kOrbitPad, titleT + 8.f, p.left + kOrbitPad + 96.f, titleT + 36.f}});
+            const OrbitAllLayout l = LayoutOrbitAll(m_apps);
+            const float gx = p.left + kOrbitPad, gy = listT + 4.f - m_scroll.value;
+            const float cellW = kOrbitAllGridW / kOrbitAllCols;
+            for (const auto& c : l.cells) {
+                const float y = gy + c.y;
+                if (y + kOrbitAllCellH > listT && y < listB)
+                    m_hits.push_back({Part::AllApp, c.app, {gx + c.x + 2.f, std::max(y + 2.f, listT), gx + c.x + cellW - 2.f,
+                                                            std::min(y + kOrbitAllCellH - 2.f, listB)}});
+            }
+            const float railL = p.right - kOrbitPad - kOrbitAllRailW + 4.f, slot = (kOrbitAllListH - 8.f) / 27.f;
+            for (int k = 0; k < 27; ++k)
+                m_hits.push_back({Part::PageDot, k, {railL, listT + 4.f + k * slot, p.right - 4.f, listT + 4.f + (k + 1) * slot}});
+            return;
+        }
+        if (m_query.empty()) {
+            const float gridB = scopeT - 2.f, gridT = gridB - kOrbitGridH, secT = gridT - kOrbitSecH, headT = secT - kOrbitHeadH;
+            const float cellW = (kOrbitW - 2.f * kOrbitPad) / kOrbitCols;
+            int shown = 0;
+            for (int i = 0; i < static_cast<int>(m_pins.size()) && shown < kOrbitCols * kOrbitGridRows; ++i) {
+                if (!FindApp(m_pins[i])) continue;
+                const float x = p.left + kOrbitPad + (shown % kOrbitCols) * cellW, y = gridT + (shown / kOrbitCols) * kOrbitCellH;
+                m_hits.push_back({Part::Pin, i, {x + 2.f, y + 2.f, x + cellW - 2.f, y + kOrbitCellH - 2.f}});
+                ++shown;
+            }
+            m_hits.push_back({Part::Chip, 0, {p.right - kOrbitPad - 84.f, secT + 2.f, p.right - kOrbitPad, secT + kOrbitSecH - 2.f}});
+            const float by = headT + (kOrbitHeadH - 28.f) / 2.f;
+            m_hits.push_back({Part::Power, 0, {p.right - kOrbitPad - 28.f, by, p.right - kOrbitPad, by + 28.f}});
+            m_hits.push_back({Part::SettingsBtn, 0, {p.right - kOrbitPad - 62.f, by, p.right - kOrbitPad - 34.f, by + 28.f}});
+            return;
+        }
+        const int rows = std::min(static_cast<int>(m_results.size()), kOrbitMaxRows);
+        const float y0 = scopeT - 6.f - rows * kRowH;
+        for (int i = 0; i < rows; ++i)
+            m_hits.push_back({Part::Result, i, {p.left + 8.f, y0 + i * kRowH, p.right - 8.f, y0 + (i + 1) * kRowH}});
+        return;
+    }
+    m_hits.push_back({Part::Search, 0, {p.left, p.top, p.right, p.top + kSpotBarH}});
+    if (m_query.empty()) {
+        float x = p.left + 18.f;
+        for (int i = 0; i < 5; ++i) {
+            const float w = 118.f;
+            m_hits.push_back({Part::Chip, i, {x, p.top + kSpotBarH + 4.f, x + w, p.top + kSpotBarH + 38.f}});
+            x += w + 10.f;
+        }
+        return;
+    }
+    const float y0 = p.top + kSpotBarH + 10.f;
+    for (int i = 0; i < static_cast<int>(m_results.size()); ++i)
+        m_hits.push_back({Part::Result, i, {p.left + 8.f, y0 + i * kRowH, p.left + kSpotColW, y0 + (i + 1) * kRowH}});
+}
+
+void Launcher::DrawSpotPreview(const D2D1_RECT_F& rc, float al) {
+    if (m_sel < 0 || m_sel >= static_cast<int>(m_results.size())) return;
+    const Result& r = m_results[m_sel];
+    if (r.kind == Kind::File && r.target == m_qlPath && m_qlA.value > 0.005f) {
+        DrawLivePreview(al, rc);
+        return;
+    }
+    const float cx = (rc.left + rc.right) / 2.f;
+    const D2D1_RECT_F big{cx - 40.f, rc.top + 34.f, cx + 40.f, rc.top + 114.f};
+    if (r.swatch >= 0) {
+        m_solid->SetColor(D2D1::ColorF((r.swatch >> 16) / 255.f, (r.swatch >> 8 & 255) / 255.f, (r.swatch & 255) / 255.f, al));
+        m_ctx->FillRoundedRectangle(Theme::Round({big, 18.f, 18.f}), m_solid.Get());
+        m_solid->SetColor(White(0.3f * al));
+        m_ctx->DrawRoundedRectangle(Theme::Round({big, 18.f, 18.f}), m_solid.Get(), 1.f);
+    } else if (r.kind == Kind::App) {
+        DrawIcon(r.icon, big, al);
+    } else if (r.glyph) {
+        m_solid->SetColor(White(0.10f * al));
+        m_ctx->FillRoundedRectangle(Theme::Round({big, 20.f, 20.f}), m_solid.Get());
+        DrawGlyph(r.glyph, m_fmtGlyphBig.Get(), big, 0.9f * al);
+    } else {
+        DrawIcon(r.icon, big, al);
+    }
+    const bool calc = r.kind == Kind::Calc;
+    DrawText(r.title, calc ? m_fmtSearch.Get() : m_fmtTitle.Get(), {rc.left + 20.f, rc.top + 128.f, rc.right - 20.f, rc.top + 160.f}, al);
+    const wchar_t* kind = r.kind == Kind::App ? L"Application" : r.kind == Kind::Setting ? L"Windows Settings"
+                        : r.kind == Kind::Web ? L"Web" : r.kind == Kind::Folder ? L"Folder" : r.kind == Kind::Tool ? L"Tool"
+                        : r.kind == Kind::Command ? L"Command" : r.kind == Kind::Clip ? L"Clipboard" : L"";
+    DrawText(r.subtitle.empty() ? std::wstring(kind) : r.subtitle, m_fmtSub.Get(),
+             {rc.left + 20.f, rc.top + 160.f, rc.right - 20.f, rc.top + 200.f}, 0.6f * al);
+    const wchar_t* hint = calc ? L"\u21B5  Copy   \u00B7   Tab  More" : r.kind == Kind::Web ? L"\u21B5  Open   \u00B7   Tab  More"
+                        : r.kind == Kind::Clip ? L"\u21B5  Paste   \u00B7   Tab  More"
+                        : r.kind == Kind::App || r.kind == Kind::File || r.kind == Kind::Folder ? L"\u21B5  Open   \u00B7   Tab  More"
+                        : L"\u21B5  Run";
+    m_solid->SetColor(White(0.08f * al));
+    const D2D1_RECT_F pill{cx - 100.f, rc.bottom - 52.f, cx + 100.f, rc.bottom - 22.f};
+    m_ctx->FillRoundedRectangle(Theme::Round({pill, 15.f, 15.f}), m_solid.Get());
+    DrawText(hint, m_fmtLabel.Get(), {pill.left, pill.top + 6.f, pill.right, pill.bottom}, 0.8f * al);
+}
+
+void Launcher::RenderSpot() {
+    const float s = m_dpi / 96.f;
+    const float a = std::clamp(m_open.value, 0.f, 1.f);
+    m_spotH.target = SpotTargetH();
+    const float drop = (1.f - a) * (Orbit() ? 14.f : -14.f);  // Spotlight drops in, Orbit rises from the taskbar
+    D2D1_RECT_F p = SpotPanel();
+    p.top += drop;
+    p.bottom += drop;
+    const float radius = std::min(Orbit() ? kOrbitR : 26.f, (p.bottom - p.top) / 2.f);
+    const bool glass = m_renderer.HasGlass();
+    if (glass) {
+        ID3D11ShaderResourceView* srv = m_backdrop->Srv(m_bdTarget);
+        GlassParams gp{};
+        gp.cx = (p.left + p.right) / 2.f * s;
+        gp.cy = (p.top + p.bottom) / 2.f * s;
+        gp.hw = (p.right - p.left) / 2.f * s;
+        gp.hh = (p.bottom - p.top) / 2.f * s;
+        gp.radius = radius * s;
+        gp.scale = s;
+        gp.refraction = m_settings.refraction * 0.6f;
+        gp.blurLod = 4.2f * std::max(m_settings.frost, 0.7f) * std::sqrt(s);
+        gp.darkness = std::min(1.f, m_settings.darkness + 0.18f);
+        gp.hasBackdrop = srv ? 1.f : 0.f;
+        gp.opacity = 1.f;
+        gp.maxLod = m_backdrop->MaxLod(m_bdTarget);
+        gp.canvasW = std::round(m_lpW * s);
+        gp.canvasH = std::round(m_lpH * s);
+        gp.fadeOut = 1.f - a;
+        m_renderer.DrawGlass(gp, srv);
+    }
+    m_ctx = m_renderer.BeginDraw(m_dpi, !glass);
+    if (!m_ctx) return;
+    if (m_resGen != m_renderer.Generation()) {
+        m_resGen = m_renderer.Generation();
+        m_solid.Reset();
+        m_ctx->CreateSolidColorBrush(White(1.f), &m_solid);
+        for (auto it = m_icons.begin(); it != m_icons.end();) it = it->second.bmp ? m_icons.erase(it) : std::next(it);
+    }
+    if (!m_solid) {
+        m_renderer.EndDrawAndPresent();
+        m_ctx = nullptr;
+        return;
+    }
+    BuildHits();
+    m_ctx->SetTransform(L10n::Local(D2D1::Matrix3x2F::Translation(0.f, drop), m_lpW));
+    const D2D1_RECT_F panel = SpotPanel();
+    const D2D1_ROUNDED_RECT shape{panel, radius, radius};
+    m_solid->SetColor(Theme::Card((glass ? 0.30f : 0.94f) * a));  // a light tint keeps text readable on any wallpaper
+    m_ctx->FillRoundedRectangle(Theme::Round(shape), m_solid.Get());
+    m_solid->SetColor(Theme::Rim(a));
+    m_ctx->DrawRoundedRectangle(Theme::Round({{panel.left + 0.5f, panel.top + 0.5f, panel.right - 0.5f, panel.bottom - 0.5f}, radius, radius}),
+                                m_solid.Get(), 1.f);
+
+    // the bar: a big magnifier, the query and a caret
+    const D2D1_RECT_F bar = Orbit() ? D2D1_RECT_F{panel.left, panel.bottom - kOrbitBarH, panel.right, panel.bottom}
+                                    : D2D1_RECT_F{panel.left, panel.top, panel.right, panel.top + kSpotBarH};
+    if (Orbit()) {  // the field: an inset pill that takes the accent edge while you type
+        const D2D1_RECT_F f{bar.left + kOrbitPad, bar.top + 3.f, bar.right - kOrbitPad, bar.bottom - 9.f};
+        const float fr = (f.bottom - f.top) / 2.f;
+        m_solid->SetColor(White(0.07f * a));
+        m_ctx->FillRoundedRectangle(Theme::Round({f, fr, fr}), m_solid.Get());
+        m_solid->SetColor(m_query.empty() ? White(0.10f * a) : Theme::Accent(0.75f * a));
+        m_ctx->DrawRoundedRectangle(Theme::Round({{f.left + 0.5f, f.top + 0.5f, f.right - 0.5f, f.bottom - 0.5f}, fr, fr}), m_solid.Get(), 1.f);
+    }
+    DrawGlyph(kGlyphSearch, m_fmtGlyphBig.Get(), {bar.left + 14.f, bar.top, bar.left + 58.f, bar.bottom}, a * 0.75f);
+    const D2D1_RECT_F tr{bar.left + 62.f, bar.top, bar.right - 20.f, bar.bottom};
+    const bool focused = GetForegroundWindow() == m_hwnd;
+    float tw = 0.f;
+    if (m_query.empty()) {
+        DrawText(Orbit() ? L"Search apps" : L"Spotlight Search", m_fmtSearch.Get(), tr, a * 0.45f);
+    } else {
+        ComPtr<IDWriteTextLayout> layout;
+        if (SUCCEEDED(m_renderer.DWrite()->CreateTextLayout(m_query.c_str(), static_cast<UINT32>(m_query.size()),
+                                                            m_fmtSearch.Get(), 5000.f, 40.f, &layout))) {
+            DWRITE_TEXT_METRICS tm{};
+            layout->GetMetrics(&tm);
+            tw = tm.widthIncludingTrailingWhitespace;
+        }
+        const float shift = std::max(0.f, tw - (tr.right - tr.left - 4.f));
+        m_ctx->PushAxisAlignedClip(tr, D2D1_ANTIALIAS_MODE_ALIASED);
+        if (m_selectAll) {
+            m_solid->SetColor(Theme::Accent(0.45f * a));
+            m_ctx->FillRectangle({tr.left - shift, Cy(tr) - 12.f, tr.left - shift + tw, Cy(tr) + 12.f}, m_solid.Get());
+        }
+        DrawText(m_query, m_fmtSearch.Get(), Offset({tr.left, tr.top, tr.left + 5000.f, tr.bottom}, -shift, 0), a);
+        m_ctx->PopAxisAlignedClip();
+        tw -= shift;
+    }
+    if (m_caretOn && !m_selectAll && focused) {
+        m_solid->SetColor(Theme::Accent(0.95f * a));
+        m_ctx->FillRectangle({tr.left + tw + 1.f, Cy(tr) - 12.f, tr.left + tw + 3.f, Cy(tr) + 12.f}, m_solid.Get());
+    }
+
+    if (Orbit()) {
+        const D2D1_RECT_F area{panel.left, panel.top, panel.right, bar.top};
+        m_ctx->PushAxisAlignedClip({area.left, area.top, area.right, area.bottom}, D2D1_ANTIALIAS_MODE_ALIASED);
+        DrawOrbitHome(area, a);  // scopes always; header and pinned grid when the field is empty
+        if (!m_query.empty() && !m_results.empty()) {
+            const float ra = a * std::clamp(m_search.value, 0.f, 1.f);
+            const int rows = std::min(static_cast<int>(m_results.size()), kOrbitMaxRows);
+            const float y0 = bar.top - kOrbitScopeH - 6.f - rows * kRowH;
+            m_ctx->PushAxisAlignedClip({area.left, area.top, area.right, bar.top - kOrbitScopeH + 2.f}, D2D1_ANTIALIAS_MODE_ALIASED);
+            m_ctx->SetTransform(L10n::Local(D2D1::Matrix3x2F::Translation(panel.left - 16.f, y0 - kTop + drop), m_lpW));
+            DrawResults(ra, kOrbitW + 20.f);
+            m_ctx->SetTransform(L10n::Local(D2D1::Matrix3x2F::Translation(0.f, drop), m_lpW));
+            m_ctx->PopAxisAlignedClip();
+        }
+        m_ctx->PopAxisAlignedClip();
+        m_ctx->SetTransform(D2D1::Matrix3x2F::Identity());
+        m_renderer.EndDrawAndPresent();
+        m_ctx = nullptr;
+        if (!m_wantIcons.empty()) m_data.RequestIcons(std::move(m_wantIcons), m_iconPx);
+        m_wantIcons.clear();
+        return;
+    }
+    const float below = panel.bottom - bar.bottom;
+    if (below > 4.f) {  // a hairline between the bar and what grew under it
+        m_solid->SetColor(White(0.08f * a));
+        m_ctx->FillRectangle({panel.left + 16.f, bar.bottom, panel.right - 16.f, bar.bottom + 1.f}, m_solid.Get());
+    }
+    m_ctx->PushAxisAlignedClip({panel.left, bar.bottom + 1.f, panel.right, panel.bottom}, D2D1_ANTIALIAS_MODE_ALIASED);
+    if (m_query.empty()) {  // quick buttons
+        const float ca = a * std::clamp((below - 10.f) / 30.f, 0.f, 1.f);
+        for (const Hit& h : m_hits) {
+            if (h.part != Part::Chip) continue;
+            const bool hover = m_hoverPart == Part::Chip && m_hoverIndex == h.index;
+            m_solid->SetColor(White((hover ? 0.16f : 0.08f) * ca));
+            m_ctx->FillRoundedRectangle(Theme::Round({h.rc, 17.f, 17.f}), m_solid.Get());
+            DrawGlyph(kChipGlyphs[h.index], m_fmtGlyph.Get(), {h.rc.left + 10.f, h.rc.top, h.rc.left + 36.f, h.rc.bottom}, 0.85f * ca);
+            DrawText(kChipLabels[h.index], m_fmtSub.Get(), {h.rc.left + 38.f, h.rc.top + 8.f, h.rc.right - 6.f, h.rc.bottom}, 0.9f * ca);
+        }
+    } else if (!m_results.empty()) {
+        const float ra = a * std::clamp(m_search.value, 0.f, 1.f);
+        const float y0 = bar.bottom + 10.f;
+        // results column: DrawResults works in its own coordinates (rows from kTop, icons at x 38)
+        m_ctx->SetTransform(L10n::Local(D2D1::Matrix3x2F::Translation(panel.left - 16.f, y0 - kTop + drop), m_lpW));
+        DrawResults(ra, kSpotColW + 28.f);
+        m_ctx->SetTransform(L10n::Local(D2D1::Matrix3x2F::Translation(0.f, drop), m_lpW));
+        m_solid->SetColor(White(0.07f * ra));
+        m_ctx->FillRectangle({panel.left + kSpotColW + 12.f, y0, panel.left + kSpotColW + 13.f, panel.bottom - 12.f}, m_solid.Get());
+        DrawSpotPreview({panel.left + kSpotColW + 20.f, y0, panel.right - 14.f, panel.bottom - 12.f}, ra);
+    }
+    m_ctx->PopAxisAlignedClip();
+
+    m_ctx->SetTransform(D2D1::Matrix3x2F::Identity());
+    m_renderer.EndDrawAndPresent();
+    m_ctx = nullptr;
+    if (!m_wantIcons.empty()) m_data.RequestIcons(std::move(m_wantIcons), m_iconPx);
+    m_wantIcons.clear();
+}
+
+// Orbit's hub: the scope pills always; when the field is empty, the header (time, date, a
+// greeting, Settings and Power) and the pinned grid above them. Laid out from the bottom up.
+void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
+    if (al <= 0.01f) return;
+    const auto hovered = [&](Part part, int index) { return m_hoverPart == part && m_hoverIndex == index; };
+    for (const Hit& h : m_hits) {
+        if (h.part == Part::Chip && h.index >= 1 && h.index <= 4) {  // scopes
+            static const wchar_t* const kPrefix[] = {L"", L"file:", L"set:", L"tools", L"web:"};
+            const bool on = m_query.rfind(kPrefix[h.index], 0) == 0 && !m_query.empty();
+            const float r = (h.rc.bottom - h.rc.top) / 2.f;
+            m_solid->SetColor(on ? Theme::Accent(0.30f * al) : White((hovered(Part::Chip, h.index) ? 0.12f : 0.05f) * al));
+            m_ctx->FillRoundedRectangle(Theme::Round({h.rc, r, r}), m_solid.Get());
+            m_solid->SetColor(on ? Theme::Accent(0.8f * al) : White(0.08f * al));
+            m_ctx->DrawRoundedRectangle(Theme::Round({{h.rc.left + 0.5f, h.rc.top + 0.5f, h.rc.right - 0.5f, h.rc.bottom - 0.5f}, r, r}),
+                                        m_solid.Get(), 1.f);
+            DrawText(kOrbitScopes[h.index - 1], m_fmtLabel.Get(), h.rc, (on ? 1.f : 0.8f) * al);
+        }
+    }
+    if (!m_query.empty()) return;
+
+    if (m_orbitAll) {  // All apps: a title row with the way back, then an A-Z list with letter marks
+        const float scopeT = area.bottom - kOrbitScopeH, listB = scopeT - 2.f, listT = listB - kOrbitAllListH,
+                    titleT = listT - kOrbitAllTitleH;
+        for (const Hit& h : m_hits) {
+            if (h.part != Part::BackBtn) continue;
+            const float r = (h.rc.bottom - h.rc.top) / 2.f;
+            m_solid->SetColor(White((hovered(Part::BackBtn, 0) ? 0.14f : 0.06f) * al));
+            m_ctx->FillRoundedRectangle(Theme::Round({h.rc, r, r}), m_solid.Get());
+            DrawText(L"\u2039  Pinned", m_fmtLabel.Get(), h.rc, 0.85f * al);
+        }
+        {
+            int count = 0;
+            for (const AppEntry& e : m_apps) count += e.id.empty() ? 0 : 1;
+            DrawText(L"All apps", m_fmtHeader.Get(), {area.left + kOrbitPad + 110.f, titleT + 8.f, area.right - 90.f, titleT + 36.f}, 0.9f * al);
+            DrawText(std::to_wstring(count) + L" apps", m_fmtSub.Get(), {area.right - kOrbitPad - 70.f, titleT + 8.f, area.right - kOrbitPad, titleT + 36.f},
+                     0.5f * al);
+        }
+        m_solid->SetColor(White(0.07f * al));
+        m_ctx->FillRectangle({area.left + kOrbitPad, listT - 1.f, area.right - kOrbitPad, listT}, m_solid.Get());
+        const OrbitAllLayout lay = LayoutOrbitAll(m_apps);
+        const float gx = area.left + kOrbitPad, gy = listT + 4.f - m_scroll.value, cellW = kOrbitAllGridW / kOrbitAllCols;
+        m_ctx->PushAxisAlignedClip({area.left, listT, area.right - kOrbitPad - kOrbitAllRailW, listB}, D2D1_ANTIALIAS_MODE_ALIASED);
+        int current = 0;  // the section at the top of the view, lit on the rail
+        for (int k = 0; k < 27; ++k) {
+            if (lay.letterY[k] < 0.f) continue;
+            if (lay.letterY[k] <= m_scroll.value + 2.f) current = k;
+            const float y = gy + lay.letterY[k];
+            if (y + kOrbitAllSecH < listT || y > listB) continue;
+            const wchar_t l[2] = {k == 0 ? L'#' : static_cast<wchar_t>(L'A' + k - 1), 0};
+            // the section heading: a small accent tag and a hairline running to the edge
+            const D2D1_RECT_F tag{gx + 2.f, y + 7.f, gx + 24.f, y + 25.f};
+            m_solid->SetColor(Theme::Accent(0.22f * al));
+            m_ctx->FillRoundedRectangle(Theme::Round({tag, 6.f, 6.f}), m_solid.Get());
+            m_solid->SetColor(Theme::Accent(al));
+            L10n::DrawText(m_ctx, l, 1, m_fmtRail.Get(), tag, m_solid.Get());
+            m_solid->SetColor(White(0.07f * al));
+            m_ctx->FillRectangle({tag.right + 8.f, y + 15.5f, gx + kOrbitAllGridW - 4.f, y + 16.5f}, m_solid.Get());
+        }
+        for (const auto& c : lay.cells) {
+            const float y = gy + c.y;
+            if (y + kOrbitAllCellH < listT || y > listB) continue;
+            const AppEntry& app = m_apps[c.app];
+            const D2D1_RECT_F cell{gx + c.x + 2.f, y + 2.f, gx + c.x + cellW - 2.f, y + kOrbitAllCellH - 2.f};
+            if (hovered(Part::AllApp, c.app)) {
+                m_solid->SetColor(White(0.09f * al));
+                m_ctx->FillRoundedRectangle(Theme::Round({cell, 8.f, 8.f}), m_solid.Get());
+                m_solid->SetColor(White(0.08f * al));
+                m_ctx->DrawRoundedRectangle(Theme::Round({{cell.left + 0.5f, cell.top + 0.5f, cell.right - 0.5f, cell.bottom - 0.5f}, 8.f, 8.f}),
+                                            m_solid.Get(), 1.f);
+            }
+            const float cx = (cell.left + cell.right) / 2.f;
+            DrawIcon(L"app:" + app.id, {cx - 14.f, cell.top + 6.f, cx + 14.f, cell.top + 34.f}, al);
+            DrawText(app.name, m_fmtLabel.Get(), {cell.left + 3.f, cell.top + 38.f, cell.right - 3.f, cell.top + 55.f}, 0.88f * al);
+        }
+        m_ctx->PopAxisAlignedClip();
+        // the A-Z rail: letters that have apps are bright, the one in view takes the accent
+        for (const Hit& h : m_hits) {
+            if (h.part != Part::PageDot || h.index < 0 || h.index > 26) continue;
+            const int k = h.index;
+            const wchar_t l[2] = {k == 0 ? L'#' : static_cast<wchar_t>(L'A' + k - 1), 0};
+            const bool has = lay.letterY[k] >= 0.f, on = k == current;
+            if (on) {
+                const float cx = (h.rc.left + h.rc.right) / 2.f, cy = (h.rc.top + h.rc.bottom) / 2.f;
+                m_solid->SetColor(Theme::Accent(0.9f * al));
+                m_ctx->FillEllipse(D2D1::Ellipse({cx, cy}, 6.5f, 6.5f), m_solid.Get());
+            }
+            m_solid->SetColor(on ? White(al) : White((has ? (hovered(Part::PageDot, k) ? 0.95f : 0.6f) : 0.2f) * al));
+            L10n::DrawText(m_ctx, l, 1, m_fmtRail.Get(), h.rc, m_solid.Get());
+        }
+        return;
+    }
+
+    const float scopeT = area.bottom - kOrbitScopeH, gridT = scopeT - 2.f - kOrbitGridH, secT = gridT - kOrbitSecH,
+                headT = secT - kOrbitHeadH;
+    const float L = area.left + kOrbitPad, R = area.right - kOrbitPad;
+    // header: the time, big; under it the date and a greeting
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    wchar_t t[32]{}, d[64]{};
+    GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, TIME_NOSECONDS, &st, nullptr, t, 32);
+    GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &st, L"dddd d MMMM", d, 64, nullptr);
+    const wchar_t* greet = st.wHour < 5 ? L"Good night" : st.wHour < 12 ? L"Good morning" : st.wHour < 18 ? L"Good afternoon" : L"Good evening";
+    DrawText(t, m_fmtOrbitTime.Get(), {L, headT + 5.f, R - 70.f, headT + 29.f}, al);
+    DrawText(std::wstring(d) + L"  \u00B7  " + greet, m_fmtSub.Get(), {L + 1.f, headT + 29.f, R - 70.f, headT + 46.f}, 0.6f * al);
+    for (const Hit& h : m_hits) {  // Settings and Power: round glass buttons
+        if (h.part != Part::Power && h.part != Part::SettingsBtn) continue;
+        const float cx = Cx(h.rc), cy = Cy(h.rc), r = (h.rc.right - h.rc.left) / 2.f;
+        m_solid->SetColor(White((hovered(h.part, h.index) ? 0.14f : 0.06f) * al));
+        m_ctx->FillEllipse(D2D1::Ellipse({cx, cy}, r, r), m_solid.Get());
+        DrawGlyph(h.part == Part::Power ? kGlyphPower : kGlyphSettings, m_fmtGlyph.Get(), h.rc, 0.9f * al);
+    }
+    // a hairline under the header
+    m_solid->SetColor(White(0.07f * al));
+    m_ctx->FillRectangle({L, secT - 1.f, R, secT}, m_solid.Get());
+    // "Pinned" and the All apps pill
+    DrawText(L"Pinned", m_fmtHeader.Get(), {L + 2.f, secT + 4.f, L + 160.f, secT + kOrbitSecH}, 0.85f * al);
+    for (const Hit& h : m_hits) {
+        if (h.part != Part::Chip || h.index != 0) continue;
+        const float r = (h.rc.bottom - h.rc.top) / 2.f;
+        m_solid->SetColor(White((hovered(Part::Chip, 0) ? 0.14f : 0.06f) * al));
+        m_ctx->FillRoundedRectangle(Theme::Round({h.rc, r, r}), m_solid.Get());
+        DrawText(L"All apps  \u203A", m_fmtLabel.Get(), h.rc, 0.85f * al);
+    }
+    // the grid: icon over name, a soft tile under the mouse
+    int shown = 0;
+    for (const Hit& h : m_hits) {
+        if (h.part != Part::Pin || h.index >= static_cast<int>(m_pins.size())) continue;
+        const AppEntry* app = FindApp(m_pins[h.index]);
+        if (!app) continue;
+        ++shown;
+        if (hovered(Part::Pin, h.index)) {
+            m_solid->SetColor(White(0.09f * al));
+            m_ctx->FillRoundedRectangle(Theme::Round({h.rc, 8.f, 8.f}), m_solid.Get());
+            m_solid->SetColor(White(0.08f * al));
+            m_ctx->DrawRoundedRectangle(Theme::Round({{h.rc.left + 0.5f, h.rc.top + 0.5f, h.rc.right - 0.5f, h.rc.bottom - 0.5f}, 8.f, 8.f}),
+                                        m_solid.Get(), 1.f);
+        }
+        const float cx = Cx(h.rc);
+        DrawIcon(L"app:" + app->id, {cx - 15.f, h.rc.top + 7.f, cx + 15.f, h.rc.top + 37.f}, al);
+        DrawText(app->name, m_fmtLabel.Get(), {h.rc.left + 3.f, h.rc.top + 40.f, h.rc.right - 3.f, h.rc.top + 57.f}, 0.88f * al);
+    }
+    if (!shown && !m_apps.empty())
+        DrawText(L"Right-click an app in All apps to pin it here", m_fmtLabel.Get(),
+                 {L, gridT + kOrbitGridH / 2.f - 10.f, R, gridT + kOrbitGridH / 2.f + 10.f}, 0.5f * al);
+}
+
+// The Bento rail on the right of the app grid: date, recent files, tool tiles, power.
+void Launcher::DrawRail(float a) {
+    const float rx = RailX(), rw = 300.f;
+    {  // a quiet status pill: today's date and the time
+        SYSTEMTIME st;
+        GetLocalTime(&st);
+        wchar_t date[64] = L"", time[32] = L"";
+        GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &st, L"ddd d MMM", date, 64, nullptr);
+        GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, TIME_NOSECONDS, &st, nullptr, time, 32);
+        const D2D1_RECT_F pill{rx, 34.f, rx + rw, 68.f};
+        m_solid->SetColor(White(0.07f * a));
+        m_ctx->FillRoundedRectangle(Theme::Round({pill, 17.f, 17.f}), m_solid.Get());
+        DrawText(std::wstring(date) + L"   \u00B7   " + time, m_fmtSub.Get(), {pill.left, pill.top + 8.f, pill.right, pill.bottom}, 0.85f * a);
+    }
+    DrawText(L"Recent", m_fmtHeader.Get(), {rx, 88.f, rx + rw, 112.f}, 0.6f * a);
+    const auto hovered = [&](Part p, int i) { return m_hoverPart == p && m_hoverIndex == i; };
+    for (const Hit& h : m_hits) {
+        if (h.part == Part::Recent && h.index < static_cast<int>(m_recent.size())) {
+            const FileEntry& f = m_recent[h.index];
+            m_solid->SetColor(White((hovered(Part::Recent, h.index) ? 0.12f : 0.05f) * a));
+            m_ctx->FillRoundedRectangle(Theme::Round({h.rc, 10.f, 10.f}), m_solid.Get());
+            DrawIcon(f.path, {h.rc.left + 8.f, h.rc.top + 6.f, h.rc.left + 44.f, h.rc.top + 42.f}, a);
+            DrawText(f.name, m_fmtTitle.Get(), {h.rc.left + 54.f, h.rc.top + 6.f, h.rc.right - 8.f, h.rc.top + 26.f}, a);
+            DrawText(f.folder, m_fmtSub.Get(), {h.rc.left + 54.f, h.rc.top + 26.f, h.rc.right - 8.f, h.rc.bottom - 2.f}, 0.5f * a);
+        } else if (h.part == Part::Tool) {
+            static const wchar_t* const kTools[] = {L"Text Extractor", L"Color Picker", L"Clipboard", L"Settings"};
+            static const wchar_t kToolGlyph[] = {0xE8A9, 0xE790, 0xE77F, 0xE713};
+            m_solid->SetColor(White((hovered(Part::Tool, h.index) ? 0.14f : 0.07f) * a));
+            m_ctx->FillRoundedRectangle(Theme::Round({h.rc, 12.f, 12.f}), m_solid.Get());
+            m_solid->SetColor(Theme::Rim(a));
+            m_ctx->DrawRoundedRectangle(Theme::Round({h.rc, 12.f, 12.f}), m_solid.Get(), 1.f);
+            DrawGlyph(kToolGlyph[h.index], m_fmtGlyph.Get(), {h.rc.left + 10.f, h.rc.top + 8.f, h.rc.left + 36.f, h.rc.top + 32.f}, 0.9f * a);
+            DrawText(kTools[h.index], m_fmtSub.Get(), {h.rc.left + 12.f, h.rc.top + 36.f, h.rc.right - 6.f, h.rc.bottom - 4.f}, 0.9f * a);
+        } else if (h.part == Part::PowerAct) {
+            static const wchar_t kPowerGlyph[] = {0xE72E, 0xE708, 0xE823, 0xE777, 0xE7E8};  // lock, moon, clock, restart, power
+            const bool hov = hovered(Part::PowerAct, h.index);
+            m_solid->SetColor(h.index == 4 && hov ? D2D1::ColorF(0.9f, 0.22f, 0.2f, 0.85f * a) : White((hov ? 0.14f : 0.06f) * a));
+            m_ctx->FillRoundedRectangle(Theme::Round({h.rc, 10.f, 10.f}), m_solid.Get());
+            DrawGlyph(kPowerGlyph[h.index], m_fmtGlyph.Get(), h.rc, 0.9f * a);
+        }
+    }
+    if (m_recent.empty()) DrawText(L"No recent files", m_fmtSub.Get(), {rx, 130.f, rx + rw, 150.f}, 0.45f * a);
+    DrawText(L"Tools", m_fmtHeader.Get(), {rx, 118.f + 4 * 52.f + 14.f, rx + rw, 118.f + 4 * 52.f + 38.f}, 0.6f * a);
+    DrawText(L"Power", m_fmtHeader.Get(), {rx, m_lpH - 28.f - 48.f - 30.f, rx + rw, m_lpH - 28.f - 48.f - 6.f}, 0.6f * a);
+}
+
+void Launcher::RenderLp() {
+    if (SpotMode()) {
+        RenderSpot();
+        return;
+    }
+    const float s = m_dpi / 96.f;
+    const float a = std::clamp(m_open.value, 0.f, 1.f);
+    const bool shaderGlass = m_renderer.HasGlass();
+    const bool spotlight = false;
+    if (shaderGlass && !spotlight) {
+        ID3D11ShaderResourceView* srv = m_backdrop->Srv(m_bdTarget);
+        GlassParams gp{};
+        gp.cx = (m_cardX + m_lpW / 2) * s;  // the floating card
+        gp.cy = (m_cardY + m_lpH / 2) * s;
+        gp.hw = m_lpW / 2 * s;
+        gp.hh = m_lpH / 2 * s;
+        gp.radius = 30.f * s;
+        gp.scale = s;
+        gp.refraction = 0.f;
+        gp.blurLod = 4.6f * std::max(m_settings.frost, 0.7f) * std::sqrt(s) * m_settings.launcherBackdropBlur;
+        gp.darkness = std::min(1.f, m_settings.darkness + m_settings.launcherBackdropDim);
+        gp.hasBackdrop = srv ? 1.f : 0.f;
+        gp.opacity = 1.f;
+        gp.maxLod = m_backdrop->MaxLod(m_bdTarget);
+        gp.canvasW = std::round(m_winW * s);
+        gp.canvasH = std::round(m_winH * s);
+        gp.fadeOut = 1.f - a;
+        m_renderer.DrawGlass(gp, srv);
+    }
+    m_ctx = m_renderer.BeginDraw(m_dpi, !(shaderGlass && !spotlight));
+    if (!m_ctx) return;
+    if (m_resGen != m_renderer.Generation()) {
+        m_resGen = m_renderer.Generation();
+        m_solid.Reset();
+        m_ctx->CreateSolidColorBrush(White(1.f), &m_solid);
+        for (auto it = m_icons.begin(); it != m_icons.end();) it = it->second.bmp ? m_icons.erase(it) : std::next(it);
+    }
+    if (!m_solid) {
+        m_renderer.EndDrawAndPresent();
+        m_ctx = nullptr;
+        return;
+    }
+    BuildHits();
+    // zooms in from slightly larger as it opens (and back out as it closes)
+    const float zoom = 1.f + 0.08f * (1.f - std::min(m_open.value, 1.f));
+    const D2D1::Matrix3x2F base =
+        D2D1::Matrix3x2F::ReinterpretBaseType(&static_cast<const D2D1_MATRIX_3X2_F&>(
+            L10n::Local(D2D1::Matrix3x2F::Scale(zoom, zoom, {m_lpW / 2, m_lpH / 2}), m_lpW) *
+            D2D1::Matrix3x2F::Translation(m_cardX, m_cardY)))[0];
+    m_ctx->SetTransform(base);
+    {  // the floating card: a light tint over the glass (solid without glass) and a rim
+        const D2D1_ROUNDED_RECT card{{0.f, 0.f, m_lpW, m_lpH}, 30.f, 30.f};
+        m_solid->SetColor(Theme::Card((shaderGlass ? 0.32f : 0.95f) * a));
+        m_ctx->FillRoundedRectangle(Theme::Round(card), m_solid.Get());
+        m_solid->SetColor(Theme::Rim(a));
+        m_ctx->DrawRoundedRectangle(Theme::Round({{0.5f, 0.5f, m_lpW - 0.5f, m_lpH - 0.5f}, 30.f, 30.f}), m_solid.Get(), 1.f);
+    }
+    m_ctx->PushAxisAlignedClip({2.f, 2.f, m_lpW - 2.f, m_lpH - 2.f}, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);  // pages slide inside it
+
+    // search field: a small capsule at the top centre
+    const D2D1_RECT_F sr{32.f, 30.f, 32.f + 380.f, 72.f};
+    m_solid->SetColor(White(0.12f * a));
+    m_ctx->FillRoundedRectangle(Theme::Round({sr, 18.f, 18.f}), m_solid.Get());
+    m_solid->SetColor(White(0.16f * a));
+    m_ctx->DrawRoundedRectangle(Theme::Round({sr, 18.f, 18.f}), m_solid.Get(), 1.f);
+    DrawGlyph(kGlyphSearch, m_fmtGlyph.Get(), {sr.left + 10.f, sr.top, sr.left + 38.f, sr.bottom}, a * 0.7f);
+    const D2D1_RECT_F tr{sr.left + 40.f, sr.top, sr.right - 14.f, sr.bottom};
+    const bool focused = GetForegroundWindow() == m_hwnd;
+    if (m_query.empty()) {
+        DrawText(L"Search", m_fmtSearch.Get(), tr, a * 0.5f);
+        if (m_caretOn && focused) {
+            m_solid->SetColor(White(0.9f * a));
+            m_ctx->FillRectangle({tr.left + 1.f, Cy(tr) - 10.f, tr.left + 2.5f, Cy(tr) + 10.f}, m_solid.Get());
+        }
+    } else {
+        float tw = 0.f;
+        ComPtr<IDWriteTextLayout> layout;
+        if (SUCCEEDED(m_renderer.DWrite()->CreateTextLayout(m_query.c_str(), static_cast<UINT32>(m_query.size()),
+                                                            m_fmtSearch.Get(), 5000.f, 40.f, &layout))) {
+            DWRITE_TEXT_METRICS tm{};
+            layout->GetMetrics(&tm);
+            tw = tm.widthIncludingTrailingWhitespace;
+        }
+        const float shift = std::max(0.f, tw - (tr.right - tr.left - 4.f));
+        m_ctx->PushAxisAlignedClip(tr, D2D1_ANTIALIAS_MODE_ALIASED);
+        if (m_selectAll) {
+            m_solid->SetColor(D2D1::ColorF(m_settings.accent[0], m_settings.accent[1], m_settings.accent[2], 0.45f * a));
+            m_ctx->FillRectangle({tr.left - shift, Cy(tr) - 11.f, tr.left - shift + tw, Cy(tr) + 11.f}, m_solid.Get());
+        }
+        DrawText(m_query, m_fmtSearch.Get(), Offset({tr.left, tr.top, tr.left + 5000.f, tr.bottom}, -shift, 0), a);
+        m_ctx->PopAxisAlignedClip();
+        if (m_caretOn && !m_selectAll && focused) {
+            const float cx = tr.left + tw - shift + 1.f;
+            m_solid->SetColor(White(0.9f * a));
+            m_ctx->FillRectangle({cx, Cy(tr) - 10.f, cx + 1.5f, Cy(tr) + 10.f}, m_solid.Get());
+        }
+    }
+
+    const float gridA = (spotlight || m_openFolder >= 0) ? 0.f : a * (1.f - std::clamp(m_search.value, 0.f, 1.f));
+    if (gridA > 0.005f) {
+        float left, top, cw, ch;
+        LpGrid(left, top, cw, ch);
+        const int per = LpCols() * LpRows(), pages = LpPages();
+        const float icon = std::clamp(std::min(72.f, ch - 34.f) * m_settings.launcherIconScale, 24.f, ch - 28.f);
+        // hover: a soft rounded glow behind the app
+        if (m_hlA.value > 0.01f && m_query.empty()) {
+            m_solid->SetColor(White(0.09f * std::min(m_hlA.value, 1.f) * gridA));
+            m_ctx->FillRoundedRectangle(Theme::Round({{m_hlX.value - m_hlW.value / 2, m_hlY.value - m_hlH.value / 2,
+                                          m_hlX.value + m_hlW.value / 2, m_hlY.value + m_hlH.value / 2},
+                                         18.f, 18.f}),
+                                        m_solid.Get());
+        }
+        for (const Hit& h : m_hits) {  // category tabs: plain labels, the chosen one underlined
+            if (h.part != Part::Category) continue;
+            const bool on = h.index == m_lpCat;
+            const bool hover = m_hoverPart == Part::Category && m_hoverIndex == h.index;
+            DrawText(kCategories[h.index], m_fmtLabel.Get(), {h.rc.left, h.rc.top + 4.f, h.rc.right, h.rc.bottom},
+                     (on ? 1.f : hover ? 0.85f : 0.6f) * gridA);
+            if (on) {
+                const float ux = h.rc.left + 10.f, uw = h.rc.right - h.rc.left - 20.f;
+                if (m_tabUW.value <= 0.f) {
+                    m_tabUX.SetImmediate(ux);
+                    m_tabUW.SetImmediate(uw);
+                }
+                m_tabUX.target = ux;
+                m_tabUW.target = uw;
+            }
+        }
+        m_solid->SetColor(Theme::Accent(gridA));  // the underline glides between tabs
+        m_ctx->FillRectangle({m_tabUX.value, 112.f, m_tabUX.value + m_tabUW.value, 114.f}, m_solid.Get());
+        m_solid->SetColor(White(0.08f * gridA));
+        m_ctx->FillRectangle({32.f, 114.f, m_lpW - 28.f, 115.f}, m_solid.Get());
+        DrawRail(gridA);
+        // the grid's own slot: pages slide inside it, never under the rail
+        m_ctx->PushAxisAlignedClip({left - 6.f, 118.f, GridRight() + 6.f, m_lpH - 20.f}, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        if (m_lpOrder.empty()) {
+            DrawText(m_lpCat == 1 ? L"Right-click any app in All apps to pin it here" : L"No apps in this group",
+                     m_fmtLabel.Get(), {0.f, m_lpH / 2 - 12.f, m_lpW, m_lpH / 2 + 12.f}, 0.55f * gridA);
+        }
+        const int first = std::max(0, static_cast<int>(std::floor(m_page.value)));
+        for (int pg = first; pg <= first + 1 && pg < pages; ++pg) {  // at most two pages are ever on screen
+            const float pageW = GridRight() - 32.f + 40.f;
+            const float dx = (pg - m_page.value) * pageW;
+            if (dx <= -pageW || dx >= pageW) continue;
+            for (int k = 0; k < per; ++k) {
+                const int at = pg * per + k;
+                if (at >= static_cast<int>(m_lpOrder.size())) break;
+                const int item = m_lpOrder[at];
+                const float x = dx + left + (k % LpCols()) * cw, y = top + (k / LpCols()) * ch;
+                const float cx = x + cw / 2;
+                const float iy = y + (ch - icon - 26.f) / 2;
+                if (item >= 0) {
+                    const AppEntry& app = m_apps[item];
+                    // entrance wave: icons scale 0.88 -> 1 and fade in, rippling out from the centre ~10 ms per step
+                    float wave = 1.f;
+                    if (m_lpOpenAt.QuadPart && pg == first) {
+                        LARGE_INTEGER nowT;
+                        QueryPerformanceCounter(&nowT);
+                        const float since = static_cast<float>(nowT.QuadPart - m_lpOpenAt.QuadPart) / static_cast<float>(m_freq.QuadPart);
+                        const float dist = std::hypot(cx - dx - (32.f + GridRight()) / 2, iy + icon / 2 - m_lpH / 2) / std::max(cw, 1.f);
+                        const float t = std::clamp((since - dist * 0.010f * 4.f) / 0.22f, 0.f, 1.f);
+                        wave = 1.f - (1.f - t) * (1.f - t) * (1.f - t);  // ease-out cubic
+                    }
+                    const float is = icon * (0.88f + 0.12f * wave);
+                    const float icy = iy + icon / 2;
+                    DrawIcon(L"app:" + app.id, {cx - is / 2, icy - is / 2, cx + is / 2, icy + is / 2}, gridA * wave);
+                    DrawText(app.name, m_fmtLabel.Get(), {x + 8.f, iy + icon + 6.f, x + cw - 8.f, iy + icon + 24.f}, gridA * 0.95f * wave);
+                } else {
+                    const int folderIndex = -item - 1;
+                    if (folderIndex < 0 || folderIndex >= static_cast<int>(m_folders.size())) continue;
+                    const D2D1_RECT_F tile{cx - 31.f, iy + 1.f, cx + 31.f, iy + 63.f};
+                    m_solid->SetColor(Theme::Card(0.58f * gridA));
+                    m_ctx->FillRoundedRectangle(Theme::Round({tile, 13.f, 13.f}), m_solid.Get());
+                    m_solid->SetColor(White(0.16f * gridA));
+                    m_ctx->DrawRoundedRectangle(Theme::Round({tile, 13.f, 13.f}), m_solid.Get(), 1.f);
+                    const auto& folder = m_folders[folderIndex];
+                    for (size_t mini = 0; mini < folder.apps.size() && mini < 4; ++mini) {
+                        for (const AppEntry& member : m_apps) if (member.id == folder.apps[mini]) {
+                            const float mx = tile.left + 19.f + (mini % 2) * 26.f;
+                            const float my = tile.top + 19.f + (mini / 2) * 25.f;
+                            DrawIcon(L"app:" + member.id, {mx - 9.f, my - 9.f, mx + 9.f, my + 9.f}, gridA);
+                            break;
+                        }
+                    }
+                    DrawText(folder.name, m_fmtLabel.Get(), {x + 8.f, tile.bottom + 6.f, x + cw - 8.f, tile.bottom + 24.f}, gridA * 0.95f);
+                }
+            }
+        }
+        m_ctx->PopAxisAlignedClip();
+        if (pages > 1) {  // page dots
+            const float y = m_lpH - 40.f, x0 = (32.f + GridRight()) / 2 - (pages - 1) * 9.f;
+            for (int i = 0; i < pages; ++i) {
+                const float on = std::clamp(1.f - std::fabs(m_page.value - i), 0.f, 1.f);
+                m_solid->SetColor(White((0.32f + 0.6f * on) * gridA));
+                m_ctx->FillEllipse({{x0 + i * 18.f, y}, 3.6f, 3.6f}, m_solid.Get());
+            }
+        }
+        if (m_apps.empty()) DrawText(L"Loading apps…", m_fmtSub.Get(), {m_lpW / 2 - 80.f, m_lpH / 2 - 10.f, m_lpW / 2 + 80.f, m_lpH / 2 + 10.f}, gridA * 0.6f);
+    }
+
+    // search results: a frosted column under the field
+    const float res = a * std::clamp(m_search.value, 0.f, 1.f);
+    const D2D1_POINT_2F o = LpColumn();
+    if (res > 0.005f && !m_results.empty()) {
+        const bool splitPreview = m_sel >= 0 && m_sel < static_cast<int>(m_results.size()) &&
+                                  m_results[m_sel].kind == Kind::File && m_results[m_sel].target == m_qlPath &&
+                                  m_qlA.value > 0.005f;
+        const float resultW = splitPreview ? 338.f : kPanelW - 12.f;
+        const float bottom = kTop + m_results.size() * kRowH + 10.f;
+        m_ctx->SetTransform(D2D1::Matrix3x2F::Translation(o.x, o.y) * base);
+        m_solid->SetColor(D2D1::ColorF(0.08f, 0.08f, 0.10f, 0.55f * res));
+        m_ctx->FillRoundedRectangle(Theme::Round({{12.f, kTop - 10.f, resultW, bottom}, 20.f, 20.f}), m_solid.Get());
+        m_solid->SetColor(White(0.10f * res));
+        m_ctx->DrawRoundedRectangle(Theme::Round({{12.f, kTop - 10.f, resultW, bottom}, 20.f, 20.f}), m_solid.Get(), 1.f);
+        DrawResults(res, resultW);
+        if (splitPreview) DrawLivePreview(res, {resultW + 16.f, kTop - 10.f, kPanelW - 12.f, bottom});
+    }
+    if (m_openFolder >= 0 && m_query.empty()) DrawFolderCard(a);
+    const bool selectedFile = m_sel >= 0 && m_sel < static_cast<int>(m_results.size()) &&
+                              m_results[m_sel].kind == Kind::File && m_results[m_sel].target == m_qlPath;
+    if (m_qlA.value > 0.005f && !selectedFile) {
+        m_ctx->SetTransform(L10n::Frame(D2D1::Matrix3x2F::Translation(o.x, o.y + 60.f), m_lpW) *
+                            D2D1::Matrix3x2F::Translation(m_cardX, m_cardY));
+        DrawQuickLook(a * std::clamp(m_qlA.value, 0.f, 1.f));
+    }
+
+    m_ctx->PopAxisAlignedClip();
+    m_ctx->SetTransform(D2D1::Matrix3x2F::Identity());
+    m_renderer.EndDrawAndPresent();
+    m_ctx = nullptr;
+    if (!m_wantIcons.empty()) m_data.RequestIcons(std::move(m_wantIcons), m_iconPx);
+    m_wantIcons.clear();
+}
