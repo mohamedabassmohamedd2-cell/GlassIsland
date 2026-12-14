@@ -160,6 +160,16 @@ void Island::DrawExpMedia(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float 
                       {L + 88, T + 57, R, T + 78}, m_res.solid.Get());
     }
 
+    // output picker: a speaker button at the top right, left of the volume
+    m_outRc = a > 0.95f ? D2D1_RECT_F{R - 82.f, T + 1.f, R - 58.f, T + 21.f} : D2D1_RECT_F{};
+    if (a > 0.95f) {
+        if (m_hoverOut) {
+            m_res.solid->SetColor(White(0.14f * a));
+            ctx->FillRoundedRectangle(Theme::Round({m_outRc, 7.f, 7.f}), m_res.solid.Get());
+        }
+        DrawGlyph(ctx, 0xE7F5, m_fmtIconSmall.Get(), {m_outRc.left + 5.f, T + 4.f, m_outRc.right - 5.f, T + 18.f},
+                  White((m_hoverOut ? 0.9f : 0.5f) * a));
+    }
     if (m_cardVolPct >= 0) {  // the music app's own volume, top right ("scroll here to change it")
         wchar_t v[16];
         swprintf_s(v, L"%d%%", m_cardVolPct);
@@ -178,13 +188,21 @@ void Island::DrawExpMedia(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float 
         m_res.solid->SetColor(White(0.62f * a));
         L10n::DrawText(ctx, pct.c_str(), static_cast<UINT32>(pct.size()), m_fmtTimeL.Get(), {L, y + 7, R, y + 22}, m_res.solid.Get());
     } else if (m_media.duration > 0) {
-        const double pos = MediaPosition();
+        const double pos = m_seeking ? m_seekFrac * m_media.duration : MediaPosition();
         const float frac = static_cast<float>(pos / m_media.duration);
         const float y = T + 106;
+        m_seekRc = a > 0.95f && m_media.canSeek ? D2D1_RECT_F{L - 4.f, y - 8.f, R + 4.f, y + 12.f} : D2D1_RECT_F{};
+        const bool big = m_seeking || m_hoverSeek;  // the bar thickens and grows a knob under the pointer
+        const float th = big ? 6.f : 4.f, y0 = y + 2.f - th / 2;
         m_res.solid->SetColor(White(0.16f * a));
-        ctx->FillRoundedRectangle(Theme::Round({{L, y, R, y + 4}, 2, 2}), m_res.solid.Get());
+        ctx->FillRoundedRectangle(Theme::Round({{L, y0, R, y0 + th}, th / 2, th / 2}), m_res.solid.Get());
         m_res.solid->SetColor(Rgb(tint, a));
-        ctx->FillRoundedRectangle(Theme::Round({{L, y, L + (R - L) * std::clamp(frac, 0.f, 1.f), y + 4}, 2, 2}), m_res.solid.Get());
+        const float fx = L + (R - L) * std::clamp(frac, 0.f, 1.f);
+        ctx->FillRoundedRectangle(Theme::Round({{L, y0, fx, y0 + th}, th / 2, th / 2}), m_res.solid.Get());
+        if (big) {
+            m_res.solid->SetColor(White(a));
+            ctx->FillEllipse({{fx, y + 2.f}, 6.f, 6.f}, m_res.solid.Get());
+        }
 
         wchar_t el[24], rem[24] = L"-";
         FormatSeconds(pos, el, 24);

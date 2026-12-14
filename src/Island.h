@@ -117,6 +117,8 @@ public:
 
     std::function<void(POINT)> onContextMenu;
     std::function<void(MediaCommand)> onMediaCommand;
+    std::function<void(double)> onSeek;        // drag the music card's progress bar: seconds
+    std::function<void(POINT)> onOutputMenu;   // the music card's speaker button: pick an output
     std::function<void(float)> onScrollVolume;  // wheel over the island: volume delta (0..1 units)
     std::function<float()> peakSource;          // output level for the audio-reactive bars
     std::function<void()> onWake;
@@ -200,6 +202,13 @@ private:
     D2D1_RECT_F ActivityButton(const D2D1_RECT_F& rc, int which = 1) const;  // 1 right button, 2 the one left of it
     bool Vanished() const;  // "hide while idle" and nothing to show
     void DrawPrivacy(ID2D1DeviceContext* ctx, float right, float cy);
+    // A second bubble left of the resting pill when two things run at once: the pill shows a
+    // timer or live activity, the bubble the music (album art) or a second activity's ring.
+    enum Bubble { kBubbleNone, kBubbleMusic, kBubbleLive };
+    Bubble SecondBubble() const;
+    void DrawBubble(ID2D1DeviceContext* ctx, float left, float cy, float h);
+    bool HitBubble(float x, float y) const;
+    Bubble m_bubbleKind = kBubbleNone;  // what the bubble last showed (kept while it fades out)
     void DrawShelfButton(ID2D1DeviceContext* ctx, wchar_t glyph, float x, float y, float a);
     void EnsureShelfIcon(ShelfItem& item, ID2D1DeviceContext* ctx);
     D2D1_RECT_F PillRect(View v) const;
@@ -228,7 +237,7 @@ private:
     std::array<Spring, kViewCount> m_viewA;
     std::array<Spring, 3> m_btnA;
     std::vector<Spring*> m_springs;
-    Spring m_camA, m_micA, m_vanish;
+    Spring m_camA, m_micA, m_vanish, m_bubA;
     bool m_camera = false, m_mic = false;
 
     float m_bars[4]{};
@@ -290,6 +299,13 @@ private:
 
     MediaInfo m_media;
     int m_appVolPct = -1;
+    // music card: the progress bar can be dragged (seek) and a speaker button picks the output
+    D2D1_RECT_F m_seekRc{}, m_outRc{};  // last drawn (DIP); empty when not on screen
+    bool m_seeking = false, m_hoverSeek = false, m_hoverOut = false;
+    float m_seekFrac = 0.f;
+    bool InRect(const D2D1_RECT_F& r, float x, float y) const {
+        return r.right > r.left && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    }
     int m_cardVolPct = -1;  // the music app's own volume, read shortly after the card opens (-1 unknown)
     bool m_focusTint = false;  // Focus is on: an amber edge
     std::wstring m_nextTitle;

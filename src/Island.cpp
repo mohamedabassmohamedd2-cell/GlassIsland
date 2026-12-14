@@ -241,7 +241,7 @@ bool Island::Create(HINSTANCE instance, const Settings& settings, Gpu* gpu, Back
     if (m_fmtClip) m_fmtClip->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);  // a few lines of the snippet
     CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&m_wic));
 
-    m_springs = {&m_w, &m_h, &m_r, &m_hoverA, &m_specX, &m_osdLevel, &m_camA, &m_micA, &m_vanish};
+    m_springs = {&m_w, &m_h, &m_r, &m_hoverA, &m_specX, &m_osdLevel, &m_camA, &m_micA, &m_vanish, &m_bubA};
     for (auto& s : m_viewA) m_springs.push_back(&s);
     for (auto& s : m_btnA) m_springs.push_back(&s);
     m_springs.push_back(&m_tabX);
@@ -348,6 +348,7 @@ void Island::ConfigureSprings() {
     const float kd = 380.f * sp * sp;  // privacy dots pop out with a little overshoot
     m_camA.Configure(kd, 2.f * std::sqrt(kd) * 0.6f, 0.003f);
     m_micA.Configure(kd, 2.f * std::sqrt(kd) * 0.6f, 0.003f);
+    m_bubA.Configure(kd, 2.f * std::sqrt(kd) * (Calm() ? 1.f : 0.7f), 0.003f);
     m_vanish.Configure(ka, da, 0.003f);
     m_tabX.Configure(320.f, 2.f * std::sqrt(320.f) * 0.82f, 0.002f);  // the tab highlight glides
     m_lyricA.Configure(260.f, 2.f * std::sqrt(260.f), 0.004f);
@@ -389,6 +390,11 @@ void Island::UpdateTargets() {
         SetTimer(m_hwnd, kTimerAppVolRead, 260, nullptr);
     }
     m_view = v;
+    if (const Bubble b = SecondBubble(); b != kBubbleNone || m_bubA.target != 0.f) {
+        if (b != kBubbleNone) m_bubbleKind = b;
+        m_bubA.target = b != kBubbleNone ? 1.f : 0.f;
+        m_lastRgn = {};
+    }
     ScheduleLyric();  // lines only tick while a media view is showing
     Shape s = ShapeOf(v);
     m_vanish.target = Vanished() ? 1.f : 0.f;
@@ -498,6 +504,7 @@ void Island::SetMedia(const MediaInfo& info) {
     const bool looksDifferent = info.title != m_media.title || info.artist != m_media.artist ||
                                 info.playing != m_media.playing || info.thumbId != m_media.thumbId ||
                                 info.canPrev != m_media.canPrev || info.canNext != m_media.canNext ||
+                                info.canSeek != m_media.canSeek ||
                                 info.hasSession != m_media.hasSession;
     const bool visibleBefore =
         m_view == kExpMedia || (looksDifferent && (m_view == kIdleMedia || m_view == kPeekMedia));
@@ -765,6 +772,8 @@ void Island::UpdateRegion() {
              static_cast<LONG>(std::ceil((kTop + 10.f) * s))};
     if (m_camA.target > 0.f || m_micA.target > 0.f || m_camA.value > 0.01f || m_micA.value > 0.01f)
         r.right += static_cast<LONG>(std::ceil(32.f * s));  // privacy dots sit just right of the pill
+    if (m_bubA.target > 0.f || m_bubA.value > 0.01f)
+        r.left -= static_cast<LONG>(std::ceil((h + 12.f) * s));  // the second bubble sits just left of it
     if (EqualRect(&r, &m_lastRgn)) return;
     m_lastRgn = r;
     SetWindowRgn(m_hwnd, CreateRectRgnIndirect(&r), FALSE);  // window takes ownership
@@ -932,6 +941,7 @@ void Island::Render() {
     }
     if (layer) ctx->PopLayer();
     if (m_res.solid) DrawPrivacy(ctx, cx + w / 2, kTop + h / 2);
+    if (m_res.solid && m_bubA.value > 0.01f) DrawBubble(ctx, cx - w / 2, kTop + h / 2, h);
     m_renderer.EndDrawAndPresent();
 }
 
@@ -1147,6 +1157,20 @@ LRESULT Island::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             m_specX.target = x;
             Kick();
         }
+        if (m_seeking) {
+            const float f = std::clamp((x - (m_seekRc.left + 4.f)) / std::max(m_seekRc.right - m_seekRc.left - 8.f, 1.f), 0.f, 1.f);
+            if (std::fabs(f - m_seekFrac) > 0.0005f) {
+                m_seekFrac = f;
+                Kick();
+            }
+            return 0;
+        }
+        if (const bool hs = m_view == kExpMedia && InRect(m_seekRc, x, y), ho = m_view == kExpMedia && InRect(m_outRc, x, y);
+            hs != m_hoverSeek || ho != m_hoverOut) {
+            m_hoverSeek = hs;
+            m_hoverOut = ho;
+            Kick();
+        }
         if (m_pressShelf >= 0 && (GetKeyState(VK_LBUTTON) & 0x8000)) {
             const int dx = GET_X_LPARAM(lp) - m_pressPt.x, dy = GET_Y_LPARAM(lp) - m_pressPt.y;
             if (dx * dx + dy * dy > 36) {  // moved: drag the file out of the shelf
@@ -1195,6 +1219,26 @@ LRESULT Island::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
 
     case WM_LBUTTONDOWN: {
         const float x = L10n::MirrorX(m_hwnd, GET_X_LPARAM(lp)) / scale, y = GET_Y_LPARAM(lp) / scale;
+        if (HitBubble(x, y)) {  // the second bubble: open what it shows
+            if (m_bubbleKind == kBubbleLive && !m_lives.empty()) {
+                ShowActivity(m_lives.back().act);
+            } else {
+                KillTimer(m_hwnd, kTimerHoverIntent);
+                m_tab = 0;
+                SetState(IslandState::Expanded);
+                Impulse(1.f);
+            }
+            m_openedOnPress = true;
+            return 0;
+        }
+        if (m_view == kExpMedia && m_media.duration > 0 && InRect(m_seekRc, x, y)) {
+            m_seeking = true;
+            m_seekFrac = std::clamp((x - (m_seekRc.left + 4.f)) / std::max(m_seekRc.right - m_seekRc.left - 8.f, 1.f), 0.f, 1.f);
+            SetCapture(m_hwnd);
+            KillTimer(m_hwnd, kTimerCollapse);
+            Kick();
+            return 0;
+        }
         m_pressShelf = HitShelf(x, y);
         m_pressClip = HitClip(x, y);
         if (m_pressShelf >= 0) {
@@ -1218,6 +1262,10 @@ LRESULT Island::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_CAPTURECHANGED:
         m_pressShelf = -1;
+        if (m_seeking) {  // lost the mouse mid-drag: drop it, the bar goes back to the real position
+            m_seeking = false;
+            Kick();
+        }
         return 0;
     case WM_MOUSEWHEEL:  // scroll over the island = volume, 2% per notch
         if ((m_view == kTimer || m_view == kIdleTimer) && m_timerOn) {  // ... over a timer: +/- one minute
@@ -1275,8 +1323,28 @@ LRESULT Island::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_LBUTTONUP: {
         const float x = L10n::MirrorX(m_hwnd, GET_X_LPARAM(lp)) / scale, y = GET_Y_LPARAM(lp) / scale;
+        if (m_seeking) {  // let go of the progress bar: jump there
+            m_seeking = false;
+            ReleaseCapture();
+            const double to = m_seekFrac * m_media.duration;
+            m_media.position = to;  // optimistic, like play / pause
+            LARGE_INTEGER now;
+            QueryPerformanceCounter(&now);
+            m_media.stampQpc = now.QuadPart;
+            if (onSeek) onSeek(to);
+            Kick();
+            return 0;
+        }
         if (m_openedOnPress) {  // the press already opened it
             m_openedOnPress = false;
+            return 0;
+        }
+        if (m_view == kExpMedia && InRect(m_outRc, x, y)) {
+            if (onOutputMenu) {
+                POINT pt;
+                GetCursorPos(&pt);
+                onOutputMenu(pt);
+            }
             return 0;
         }
         if (m_pressShelf >= 0) {  // click without dragging: open the file
@@ -1600,6 +1668,44 @@ void Island::SetPrivacy(bool camera, bool microphone) {
     m_lastRgn = {};
     if (newlyOn) Impulse(0.25f);
     UpdateTargets();  // "hide while idle" reappears while the camera or mic is in use
+}
+
+Island::Bubble Island::SecondBubble() const {
+    if (Notch() || m_state != IslandState::Idle || m_vanish.target > 0.5f) return kBubbleNone;
+    const bool music = m_media.hasSession && !m_media.title.empty() && m_media.playing;
+    if (m_view == kIdleTimer) return !m_lives.empty() ? kBubbleLive : music ? kBubbleMusic : kBubbleNone;
+    if (m_view == kIdleLive) return music ? kBubbleMusic : kBubbleNone;
+    return kBubbleNone;
+}
+
+void Island::DrawBubble(ID2D1DeviceContext* ctx, float left, float cy, float h) {
+    const float a = std::clamp(m_bubA.value, 0.f, 1.f), k = std::clamp(m_bubA.value, 0.f, 1.15f);
+    const float r = h / 2 * k, bx = left - 6.f - h / 2;
+    if (r < 0.5f) return;
+    m_res.solid->SetColor(D2D1::ColorF(0, 0, 0, 0.35f * a));  // soft halo: readable on any wallpaper
+    ctx->FillEllipse({{bx, cy + 1.f}, r + 1.5f, r + 1.5f}, m_res.solid.Get());
+    m_res.solid->SetColor(Theme::Card(0.96f * a));
+    ctx->FillEllipse({{bx, cy}, r, r}, m_res.solid.Get());
+    m_res.solid->SetColor(White(0.14f * a));
+    ctx->DrawEllipse({{bx, cy}, r - 0.5f, r - 0.5f}, m_res.solid.Get(), 1.f);
+    if (m_bubbleKind == kBubbleMusic) {
+        const float ar = r - 3.f;
+        DrawArt(ctx, {bx - ar, cy - ar, bx + ar, cy + ar}, ar, a);
+    } else if (m_bubbleKind == kBubbleLive && !m_lives.empty()) {
+        // the activity the pill isn't showing (with a timer up, that's the newest one)
+        const IslandActivity& l = m_lives.back().act;
+        const D2D1_COLOR_F col = l.hasAccent ? D2D1::ColorF(((l.accent >> 16) & 0xFF) / 255.f, ((l.accent >> 8) & 0xFF) / 255.f,
+                                                            (l.accent & 0xFF) / 255.f)
+                                             : Theme::Accent(1.f);
+        DrawRing(ctx, bx, cy, r - 4.5f, l.progress, l.tick, col, a);
+    }
+}
+
+bool Island::HitBubble(float x, float y) const {
+    if (m_bubA.target < 0.5f) return false;
+    const float h = std::max(m_h.value, 1.f), cx = kCanvasW / 2 - std::max(m_w.value, 1.f) / 2 - 6.f - h / 2;
+    const float cy = kTop + h / 2, dx = x - cx, dy = y - cy;
+    return dx * dx + dy * dy <= (h / 2 + 3.f) * (h / 2 + 3.f);
 }
 
 void Island::DrawPrivacy(ID2D1DeviceContext* ctx, float right, float cy) {

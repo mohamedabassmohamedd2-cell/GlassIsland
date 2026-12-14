@@ -5,6 +5,8 @@ A Dynamic Island and liquid-glass taskbar for Windows 11, written in native C++
 engine, and it draws 0 frames when nothing moves.
 
 ## Unreleased
+- **Music card**: drag the progress bar to jump in the track (it thickens and shows a knob under the pointer; only when the app allows seeking). A speaker button at the top right lists your audio outputs; pick one to switch.
+- **Second bubble**: when a timer or live activity holds the resting pill while music plays (or a timer and an activity run together), a small round bubble beside the pill shows the other one: the album art, or the activity's ring. Click it to open that.
 - **Hidden tray icons** (bottom pill's "^"): a small glass grid of the icons (Discord, Steam...) instead of a text list; the name shows above while you point at one. Left-click and right-click go to the app as on Windows' own tray. Right-clicking "^" still gives the text list.
 - **Notification panel**: with notifications to show, the month calendar folds into a one-line "Today" strip (weekday and date) so the list gets the room; click it for the month, and click the month's title to fold it again. With no notifications the month shows in full, as before.
 - **Control Center and the notification panel open on the screen you're on** (the one under the pointer), instead of always on the main display.

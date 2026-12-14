@@ -9,7 +9,7 @@
 struct MediaInfo {
     bool hasSession = false;
     bool playing = false;
-    bool canPrev = false, canNext = false;
+    bool canPrev = false, canNext = false, canSeek = false;
     std::wstring title, artist;
     std::wstring source;  // the playing app's AppUserModelID ("Spotify.exe", "Chrome", "...!App")
     double position = 0.0, duration = 0.0;  // seconds; duration 0 = app gives no timeline
@@ -32,6 +32,7 @@ public:
     void PlayPause();
     void Next();
     void Previous();
+    void Seek(double seconds);  // from the start of the track
 
     struct Impl;
 

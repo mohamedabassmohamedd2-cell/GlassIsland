@@ -1,6 +1,7 @@
 #include "BackgroundTasks.h"
 #include "AppBarAsync.h"
 #include "GlassMenu.h"
+#include "SysControls.h"
 #include "App.h"
 #include "ActivityActions.h"
 #include "L10n.h"
@@ -135,6 +136,21 @@ bool App::Init(HINSTANCE instance) {
         if (c == MediaCommand::PlayPause) m_media.PlayPause();
         else if (c == MediaCommand::Next) m_media.Next();
         else m_media.Previous();
+    };
+    m_island.onSeek = [this](double s) { m_media.Seek(s); };
+    m_island.onOutputMenu = [this](POINT pt) {
+        std::wstring def;
+        const std::vector<AudioOutput> outs = SysControls::Outputs(def);
+        if (outs.empty()) return;
+        HMENU m = CreatePopupMenu();
+        for (size_t i = 0; i < outs.size() && i < 16; ++i)
+            AppendMenuW(m, MF_STRING | (outs[i].id == def ? MF_CHECKED : 0u), i + 1, outs[i].name.c_str());
+        SetForegroundWindow(m_host);
+        const UINT cmd = GlassMenu::Track(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY | TPM_TOPALIGN | TPM_RIGHTALIGN,
+                                          pt.x, pt.y + 8, m_host);
+        PostMessageW(m_host, WM_NULL, 0, 0);
+        DestroyMenu(m);
+        if (cmd >= 1 && cmd <= outs.size()) SysControls::SetDefaultOutput(outs[cmd - 1].id);
     };
     if (!m_gpu.Create(m_host)) return false;
     m_island.onScrollVolume = [this](float d) { m_volume.Step(d); };

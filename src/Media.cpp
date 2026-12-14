@@ -101,6 +101,7 @@ struct MediaWatcher::Impl : std::enable_shared_from_this<MediaWatcher::Impl> {
                 if (auto c = pb.Controls()) {
                     m.canPrev = c.IsPreviousEnabled();
                     m.canNext = c.IsNextEnabled();
+                    m.canSeek = c.IsPlaybackPositionEnabled();
                 }
                 m.title = props.Title();
                 m.artist = props.Artist();
@@ -214,6 +215,26 @@ void MediaWatcher::Next() {
     RunOnPool([weak] {
         if (auto self = weak.lock())
             if (Session s = self->Current()) s.TrySkipNextAsync().get();
+    });
+}
+
+void MediaWatcher::Seek(double seconds) {
+    {  // answer at once: the bar shouldn't spring back while the app catches up
+        std::lock_guard g(m_impl->lock);
+        m_impl->info.position = std::max(seconds, 0.0);
+        LARGE_INTEGER now;
+        QueryPerformanceCounter(&now);
+        m_impl->info.stampQpc = now.QuadPart;
+    }
+    std::weak_ptr<Impl> weak = m_impl;
+    RunOnPool([weak, seconds] {
+        if (auto self = weak.lock())
+            if (Session s = self->Current()) {
+                const auto start = s.GetTimelineProperties().StartTime();
+                const auto target = start + std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(
+                                                std::chrono::duration<double>(std::max(seconds, 0.0)));
+                s.TryChangePlaybackPositionAsync(target.count()).get();
+            }
     });
 }
 
