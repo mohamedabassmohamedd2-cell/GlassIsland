@@ -4,6 +4,9 @@
 #include <cstdarg>
 #include <unordered_map>
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
 #include <wrl/client.h>
 
 namespace {
@@ -26,14 +29,82 @@ IDWriteTypography* Tabular() {
         t->AddFontFeature({DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, 1});
     return t.Get();
 }
+
+struct CachedLayout {
+    uintptr_t fmtPtr = 0;
+    float fontSize = 0.f;
+    DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_NORMAL;
+    DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING;
+    DWRITE_PARAGRAPH_ALIGNMENT para = DWRITE_PARAGRAPH_ALIGNMENT_NEAR;
+    DWRITE_READING_DIRECTION dir = DWRITE_READING_DIRECTION_LEFT_TO_RIGHT;
+    DWRITE_WORD_WRAPPING wrap = DWRITE_WORD_WRAPPING_WRAP;
+    std::wstring text;
+    float maxW = -1.f, maxH = -1.f;
+    uint64_t stamp = 0;
+    Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
+};
+
+IDWriteTextLayout* GetTabularLayout(const wchar_t* s, UINT32 n, IDWriteTextFormat* f, float w, float h) {
+    if (!Tabular() || !SharedDWrite()) return nullptr;
+    static thread_local std::array<CachedLayout, 128> s_cache;
+    static thread_local uint64_t s_clock = 0;
+    ++s_clock;
+
+    const uintptr_t ptr = reinterpret_cast<uintptr_t>(f);
+    const float fsize = f->GetFontSize();
+    const DWRITE_FONT_WEIGHT weight = f->GetFontWeight();
+    const DWRITE_TEXT_ALIGNMENT align = f->GetTextAlignment();
+    const DWRITE_PARAGRAPH_ALIGNMENT para = f->GetParagraphAlignment();
+    const DWRITE_READING_DIRECTION dir = f->GetReadingDirection();
+    const DWRITE_WORD_WRAPPING wrap = f->GetWordWrapping();
+    const std::wstring_view sv(s, n);
+
+    size_t oldest = 0;
+    for (size_t i = 0; i < s_cache.size(); ++i) {
+        CachedLayout& c = s_cache[i];
+        if (c.layout && c.fmtPtr == ptr && c.fontSize == fsize && c.weight == weight &&
+            c.align == align && c.para == para && c.dir == dir && c.wrap == wrap && c.text == sv) {
+            if (std::abs(c.maxW - w) > 0.05f) {
+                c.layout->SetMaxWidth(w);
+                c.maxW = w;
+            }
+            if (std::abs(c.maxH - h) > 0.05f) {
+                c.layout->SetMaxHeight(h);
+                c.maxH = h;
+            }
+            c.stamp = s_clock;
+            return c.layout.Get();
+        }
+        if (c.stamp < s_cache[oldest].stamp) oldest = i;
+    }
+
+    Microsoft::WRL::ComPtr<IDWriteTextLayout> l;
+    if (FAILED(SharedDWrite()->CreateTextLayout(s, n, f, w, h, &l))) return nullptr;
+    l->SetTypography(Tabular(), {0, n});
+
+    CachedLayout& slot = s_cache[oldest];
+    slot.fmtPtr = ptr;
+    slot.fontSize = fsize;
+    slot.weight = weight;
+    slot.align = align;
+    slot.para = para;
+    slot.dir = dir;
+    slot.wrap = wrap;
+    slot.text.assign(s, n);
+    slot.maxW = w;
+    slot.maxH = h;
+    slot.stamp = s_clock;
+    slot.layout = std::move(l);
+    return slot.layout.Get();
+}
+
 void Emit(ID2D1RenderTarget* t, const wchar_t* s, UINT32 n, IDWriteTextFormat* f, const D2D1_RECT_F& r, ID2D1Brush* b,
           D2D1_DRAW_TEXT_OPTIONS o, DWRITE_MEASURING_MODE m) {
-    Microsoft::WRL::ComPtr<IDWriteTextLayout> l;
-    if (WantsTabular(s, n) && Tabular() &&
-        SUCCEEDED(SharedDWrite()->CreateTextLayout(s, n, f, std::max(r.right - r.left, 0.f), std::max(r.bottom - r.top, 0.f), &l))) {
-        l->SetTypography(Tabular(), {0, n});
-        t->DrawTextLayout({r.left, r.top}, l.Get(), b, o);
-        return;
+    if (WantsTabular(s, n)) {
+        if (IDWriteTextLayout* l = GetTabularLayout(s, n, f, std::max(r.right - r.left, 0.f), std::max(r.bottom - r.top, 0.f))) {
+            t->DrawTextLayout({r.left, r.top}, l, b, o);
+            return;
+        }
     }
     t->DrawText(s, n, f, r, b, o, m);
 }
@@ -148,6 +219,13 @@ void L10n::Init(int choice, const std::wstring& code) {
         g_rtl = false;
         g_code = L"en-US";
     }
+}
+
+void L10n::LoadCatalogFromUtf8(const std::string& utf8, const std::wstring& code) {
+    g_table.clear();
+    g_code = code.empty() ? L"en-US" : code;
+    g_rtl = RtlCode(g_code);
+    if (!utf8.empty()) Parse(utf8);
 }
 
 const std::wstring& L10n::Code() { return g_code; }

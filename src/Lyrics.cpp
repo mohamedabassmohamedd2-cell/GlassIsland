@@ -1,7 +1,7 @@
 #include "Lyrics.h"
+#include "LiveJson.h"
 #include <winhttp.h>
 #include <algorithm>
-#include <cstdlib>
 #include <thread>
 #include "Log.h"
 #include "BackgroundTasks.h"
@@ -64,49 +64,6 @@ std::string HttpGet(const std::wstring& path, DWORD& status) {
     WinHttpCloseHandle(s);
     return body;
 }
-void PutUtf8(std::string& out, unsigned cp) {
-    if (cp < 0x80) out += static_cast<char>(cp);
-    else if (cp < 0x800) { out += static_cast<char>(0xC0 | (cp >> 6)); out += static_cast<char>(0x80 | (cp & 63)); }
-    else if (cp < 0x10000) { out += static_cast<char>(0xE0 | (cp >> 12)); out += static_cast<char>(0x80 | ((cp >> 6) & 63)); out += static_cast<char>(0x80 | (cp & 63)); }
-    else { out += static_cast<char>(0xF0 | (cp >> 18)); out += static_cast<char>(0x80 | ((cp >> 12) & 63)); out += static_cast<char>(0x80 | ((cp >> 6) & 63)); out += static_cast<char>(0x80 | (cp & 63)); }
-}
-// The JSON string value of "key" at or after `from` (null / missing: false)
-bool JsonString(const std::string& j, const char* key, size_t from, std::string& out, size_t* endAt = nullptr) {
-    const std::string k = std::string("\"") + key + "\":";
-    size_t p = j.find(k, from);
-    if (p == std::string::npos) return false;
-    p += k.size();
-    while (p < j.size() && j[p] == ' ') ++p;
-    if (p >= j.size() || j[p] != '"') {
-        if (endAt) *endAt = p;
-        return false;  // null
-    }
-    out.clear();
-    for (++p; p < j.size() && j[p] != '"'; ++p) {
-        if (j[p] != '\\') { out += j[p]; continue; }
-        if (++p >= j.size()) break;
-        switch (j[p]) {
-        case 'n': out += '\n'; break;
-        case 't': out += '\t'; break;
-        case 'r': break;
-        case 'u': {
-            if (p + 4 >= j.size()) break;
-            unsigned cp = std::stoul(j.substr(p + 1, 4), nullptr, 16);
-            p += 4;
-            if (cp >= 0xD800 && cp < 0xDC00 && p + 6 < j.size() && j[p + 1] == '\\' && j[p + 2] == 'u') {
-                const unsigned lo = std::stoul(j.substr(p + 3, 4), nullptr, 16);
-                cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-                p += 6;
-            }
-            PutUtf8(out, cp);
-            break;
-        }
-        default: out += j[p];
-        }
-    }
-    if (endAt) *endAt = p;
-    return true;
-}
 }  // namespace
 
 std::vector<LyricLine> Lyrics::ParseLrc(const std::wstring& lrc) {
@@ -146,28 +103,40 @@ void Lyrics::Fetch(HWND notify, UINT msg, const std::wstring& title, const std::
         std::wstring path = L"/api/get?track_name=" + UrlEncode(title) + L"&artist_name=" + UrlEncode(artist);
         if (duration > 0) path += L"&duration=" + std::to_wstring(static_cast<int>(duration + 0.5));
         std::string body = HttpGet(path, status);
-        bool found = status == 200 && JsonString(body, "syncedLyrics", 0, synced);
+        bool found = false;
         std::string plain;  // untimed text: the fallback when nobody has synced this song
         double songLen = duration;
-        if (status == 200 && !found) {
-            JsonString(body, "plainLyrics", 0, plain);
-            const size_t d = body.find("\"duration\":");
-            if (songLen <= 0 && d != std::string::npos) songLen = atof(body.c_str() + d + 11);
+        LiveJson::Object obj;
+        if (status == 200 && LiveJson::ParseObject(body, obj)) {
+            if (auto it = obj.strings.find("syncedLyrics"); it != obj.strings.end() && !it->second.empty()) {
+                synced = it->second;
+                found = true;
+            } else {
+                if (auto itP = obj.strings.find("plainLyrics"); itP != obj.strings.end()) plain = itP->second;
+                if (songLen <= 0 && obj.numbers.count("duration")) songLen = obj.numbers["duration"];
+            }
         }
         // 2. a search: players often add "(Official Video)", "- Remastered"... to titles
         if (!found && status != 0) {
             body = HttpGet(L"/api/search?q=" + UrlEncode(title + L" " + artist), status);
-            for (size_t at = 0; status == 200 && !found;) {
-                size_t end = 0;
-                const size_t k = body.find("\"syncedLyrics\":", at);
-                if (k == std::string::npos) break;
-                found = JsonString(body, "syncedLyrics", k, synced, &end);
-                at = std::max(end, k + 1);
-            }
-            if (!found && plain.empty() && status == 200) {
-                JsonString(body, "plainLyrics", 0, plain);
-                const size_t d = body.find("\"duration\":");
-                if (songLen <= 0 && d != std::string::npos) songLen = atof(body.c_str() + d + 11);
+            std::vector<LiveJson::Object> items;
+            if (status == 200 && LiveJson::ParseArray(body, items)) {
+                for (const auto& item : items) {
+                    if (auto it = item.strings.find("syncedLyrics"); it != item.strings.end() && !it->second.empty()) {
+                        synced = it->second;
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found && plain.empty()) {
+                    for (const auto& item : items) {
+                        if (auto itP = item.strings.find("plainLyrics"); itP != item.strings.end() && !itP->second.empty()) {
+                            plain = itP->second;
+                            if (songLen <= 0 && item.numbers.count("duration")) songLen = item.numbers.at("duration");
+                            break;
+                        }
+                    }
+                }
             }
         }
         if (found) {

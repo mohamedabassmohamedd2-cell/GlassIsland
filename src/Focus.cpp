@@ -1,4 +1,5 @@
 #include "Extras.h"
+#include <cwctype>
 
 // Windows' Do Not Disturb / Focus assist is the shell's "quiet hours" profile, published as the
 // WNF state WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED (0 = off, 1 = priority only, 2 = alarms
@@ -49,4 +50,27 @@ bool Focus::Set(bool on) {
     const DWORD v = on ? 1 : 0;  // "priority only": important people and alarms still get through
     if (g_update(&kQuietHours, &v, sizeof(v), nullptr, nullptr, 0, 0) < 0) return false;
     return IsOn() == on;
+}
+
+// [Focus] Allow: ';'-separated names; a toast shows during Focus if its app name or id contains one.
+bool Focus::Allows(const std::wstring& list, const std::wstring& app, const std::wstring& aumid) {
+    size_t start = 0;
+    while (start <= list.size()) {
+        size_t end = list.find(L';', start);
+        if (end == std::wstring::npos) end = list.size();
+        std::wstring name = list.substr(start, end - start);
+        while (!name.empty() && iswspace(name.front())) name.erase(name.begin());
+        while (!name.empty() && iswspace(name.back())) name.pop_back();
+        if (!name.empty()) {
+            std::wstring n = name;
+            for (wchar_t& c : n) c = static_cast<wchar_t>(towlower(c));
+            for (const std::wstring* hay : {&app, &aumid}) {
+                std::wstring h = *hay;
+                for (wchar_t& c : h) c = static_cast<wchar_t>(towlower(c));
+                if (h.find(n) != std::wstring::npos) return true;
+            }
+        }
+        start = end + 1;
+    }
+    return false;
 }

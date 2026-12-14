@@ -83,7 +83,7 @@ bool Menu::Read(HMENU menu) {
         it.checked = (mii.fState & MFS_CHECKED) != 0;
         std::wstring t = buf;
         if (const size_t tab = t.find(L'\t'); tab != std::wstring::npos) {
-            it.shortcut = t.substr(tab + 1);
+            it.shortcut = L10n::Tr(std::wstring_view(t).substr(tab + 1));
             t.resize(tab);
         }
         t.erase(std::remove(t.begin(), t.end(), L'&'), t.end());  // mnemonics are not drawn

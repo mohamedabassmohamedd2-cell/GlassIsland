@@ -9,42 +9,35 @@ class Reader {
 public:
     explicit Reader(std::string_view input) : input_(input) {}
 
-    bool Parse(LiveJson::Object& output) {
+    bool ParseRootObject(LiveJson::Object& output) {
         LiveJson::Object parsed;
         Space();
-        if (!Take('{')) return false;
+        if (!ObjectBody(parsed, 0)) return false;
         Space();
-        if (!Take('}')) {
+        if (pos_ != input_.size()) return false;
+        output = std::move(parsed);
+        return true;
+    }
+
+    bool ParseRootArray(std::vector<LiveJson::Object>& output) {
+        std::vector<LiveJson::Object> parsed;
+        Space();
+        if (!Take('[')) return false;
+        Space();
+        if (!Take(']')) {
             for (;;) {
-                std::string key;
-                if (!String(key)) return false;
-                Space();
-                if (!Take(':')) return false;
                 Space();
                 if (pos_ >= input_.size()) return false;
-                if (input_[pos_] == '"') {
-                    std::string value;
-                    if (!String(value)) return false;
-                    parsed.strings[std::move(key)] = std::move(value);
-                } else if (input_.substr(pos_, 4) == "true") {
-                    pos_ += 4;
-                    parsed.booleans[std::move(key)] = true;
-                } else if (input_.substr(pos_, 5) == "false") {
-                    pos_ += 5;
-                    parsed.booleans[std::move(key)] = false;
-                } else if (input_.substr(pos_, 4) == "null") {
-                    pos_ += 4;
-                } else if (input_[pos_] == '-' || Digit(input_[pos_])) {
-                    double value = 0;
-                    if (!Number(value)) return false;
-                    parsed.numbers[std::move(key)] = value;
-                } else if (!Value(0)) {
+                if (input_[pos_] == '{') {
+                    LiveJson::Object item;
+                    if (!ObjectBody(item, 1)) return false;
+                    parsed.push_back(std::move(item));
+                } else if (!Value(1)) {
                     return false;
                 }
                 Space();
-                if (Take('}')) break;
+                if (Take(']')) break;
                 if (!Take(',')) return false;
-                Space();
             }
         }
         Space();
@@ -61,6 +54,92 @@ private:
     bool Take(char c) {
         if (pos_ >= input_.size() || input_[pos_] != c) return false;
         ++pos_;
+        return true;
+    }
+    bool TakeKeyword(std::string_view kw) {
+        if (input_.substr(pos_, kw.size()) != kw) return false;
+        const size_t after = pos_ + kw.size();
+        if (after < input_.size()) {
+            const char c = input_[after];
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || Digit(c) || c == '_') return false;
+        }
+        pos_ = after;
+        return true;
+    }
+    bool ObjectBody(LiveJson::Object& parsed, unsigned depth) {
+        if (depth > 16 || !Take('{')) return false;
+        Space();
+        if (Take('}')) return true;
+        for (;;) {
+            std::string key;
+            if (!String(key)) return false;
+            Space();
+            if (!Take(':')) return false;
+            Space();
+            if (pos_ >= input_.size()) return false;
+            if (input_[pos_] == '"') {
+                std::string value;
+                if (!String(value)) return false;
+                parsed.strings[std::move(key)] = std::move(value);
+            } else if (TakeKeyword("true")) {
+                parsed.booleans[std::move(key)] = true;
+            } else if (TakeKeyword("false")) {
+                parsed.booleans[std::move(key)] = false;
+            } else if (TakeKeyword("null")) {
+                // null leaves field unset
+            } else if (input_[pos_] == '-' || Digit(input_[pos_])) {
+                double value = 0;
+                if (!Number(value)) return false;
+                parsed.numbers[std::move(key)] = value;
+            } else if (input_[pos_] == '{') {
+                LiveJson::Object child;
+                if (!ObjectBody(child, depth + 1)) return false;
+                parsed.objects[std::move(key)] = std::move(child);
+            } else if (input_[pos_] == '[') {
+                if (!ArrayField(parsed, key, depth + 1)) return false;
+            } else {
+                return false;
+            }
+            Space();
+            if (Take('}')) return true;
+            if (!Take(',')) return false;
+            Space();
+        }
+    }
+    bool ArrayField(LiveJson::Object& parsed, const std::string& key, unsigned depth) {
+        if (depth > 16 || !Take('[')) return false;
+        Space();
+        if (Take(']')) return true;
+        std::vector<std::string> strs;
+        std::vector<double> nums;
+        bool allStr = true, allNum = true;
+        for (;;) {
+            Space();
+            if (pos_ >= input_.size()) return false;
+            if (input_[pos_] == '"') {
+                std::string s;
+                if (!String(s)) return false;
+                if (allStr) strs.push_back(std::move(s));
+                allNum = false;
+            } else if (input_[pos_] == '-' || Digit(input_[pos_])) {
+                double n = 0;
+                if (!Number(n)) return false;
+                if (allNum) nums.push_back(n);
+                allStr = false;
+            } else if (TakeKeyword("null")) {
+                if (allStr) strs.emplace_back();
+                if (allNum) nums.push_back(0.0);
+            } else {
+                allStr = false;
+                allNum = false;
+                if (!Value(depth + 1)) return false;
+            }
+            Space();
+            if (Take(']')) break;
+            if (!Take(',')) return false;
+        }
+        if (allStr && !strs.empty()) parsed.stringArrays[key] = std::move(strs);
+        if (allNum && !nums.empty()) parsed.numberArrays[key] = std::move(nums);
         return true;
     }
     bool Hex4(unsigned& value) {
@@ -180,16 +259,14 @@ private:
             Space();
             if (Take(']')) return true;
             for (;;) {
+                Space();
                 if (!Value(depth + 1)) return false;
                 Space();
                 if (Take(']')) return true;
                 if (!Take(',')) return false;
-                Space();
             }
         }
-        if (input_.substr(pos_, 4) == "true") { pos_ += 4; return true; }
-        if (input_.substr(pos_, 5) == "false") { pos_ += 5; return true; }
-        if (input_.substr(pos_, 4) == "null") { pos_ += 4; return true; }
+        if (TakeKeyword("true") || TakeKeyword("false") || TakeKeyword("null")) return true;
         double ignored;
         return Number(ignored);
     }
@@ -200,5 +277,9 @@ private:
 }
 
 bool LiveJson::ParseObject(const std::string& input, Object& output) {
-    return Reader(input).Parse(output);
+    return Reader(input).ParseRootObject(output);
+}
+
+bool LiveJson::ParseArray(const std::string& input, std::vector<Object>& output) {
+    return Reader(input).ParseRootArray(output);
 }

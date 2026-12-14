@@ -31,7 +31,7 @@
 #include "SnapZone.h"
 #include "ScreenTools.h"
 #include "ShelfActions.h"
-#include <set>
+#include <map>
 
 constexpr wchar_t kHostClass[] = L"GlassIsland.Host";
 constexpr UINT WM_APP_TRAY = WM_APP + 1;
@@ -138,7 +138,7 @@ private:
     BluetoothWatch m_bluetooth;
     Agenda m_agenda;
     std::vector<AgendaItem> m_agendaItems;
-    std::set<std::wstring> m_reminded;  // calendar reminders already shown
+    std::map<std::wstring, ULONGLONG> m_reminded;  // calendar reminders already shown (key -> startUtc)
     void UpdateLiveSources();
     void OnAgenda();                    // reminders + Notification Center "Up Next"
     void RunActivityAction(const IslandActivity& a, const std::wstring& action);

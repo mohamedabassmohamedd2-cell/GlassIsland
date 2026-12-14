@@ -5,6 +5,16 @@ include(CTest)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+option(GLASSISLAND_WERROR "Treat compiler warnings as errors" OFF)
+option(GLASSISLAND_ASAN "Enable AddressSanitizer" OFF)
+
+set(GLASSISLAND_COMPILE_OPTS /W4 /permissive- /utf-8 /EHsc /we4715 /w15262)
+if(GLASSISLAND_WERROR)
+  list(APPEND GLASSISLAND_COMPILE_OPTS /WX)
+endif()
+if(GLASSISLAND_ASAN)
+  list(APPEND GLASSISLAND_COMPILE_OPTS /fsanitize=address /Zi)
+endif()
 # Static CRT: no VC++ redistributable needed, fewer DLLs loaded at runtime.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 if(NOT CMAKE_BUILD_TYPE)
@@ -41,7 +51,9 @@ add_executable(GlassIsland WIN32
   src/SettingsFields.cpp
   src/SettingsWizard.cpp
   src/main.cpp
+  src/ActivityActions.cpp
   src/App.cpp
+  src/AppServices.cpp
   src/AppWindowTracking.cpp
   src/Island.cpp
   src/IslandMonitor.cpp
@@ -104,10 +116,12 @@ add_executable(GlassIsland WIN32
   res/app.rc
 )
 
+set_source_files_properties(res/app.rc PROPERTIES
+  OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/lang/ar-EG.lang;${CMAKE_CURRENT_SOURCE_DIR}/res/app.ico;${CMAKE_CURRENT_SOURCE_DIR}/res/app.manifest")
 target_include_directories(GlassIsland PRIVATE ${SHADER_OUT})
 target_compile_definitions(GlassIsland PRIVATE
   UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
-target_compile_options(GlassIsland PRIVATE /W4 /permissive- /utf-8 /EHsc)
+target_compile_options(GlassIsland PRIVATE ${GLASSISLAND_COMPILE_OPTS})
 target_link_libraries(GlassIsland PRIVATE
   d3d11 dxgi d2d1 dwrite dcomp user32 gdi32 shell32 ole32 advapi32 psapi
   windowscodecs windowsapp CoreMessaging dwmapi comctl32 iphlpapi shlwapi secur32 powrprof wlanapi pdh version shcore dbghelp wtsapi32 setupapi cfgmgr32 winhttp msimg32 comdlg32 oleaut32 uuid)
@@ -122,11 +136,18 @@ if(BUILD_TESTING)
     src/BackgroundTasks.cpp
     src/ClipKind.cpp
     src/TaskbarClicks.cpp
-    src/AudioMixer.cpp)
-  target_compile_definitions(GlassIslandUnitTests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
-  target_compile_options(GlassIslandUnitTests PRIVATE /W4 /permissive- /utf-8 /EHsc)
+    src/AudioMixer.cpp
+    src/ActivityActions.cpp
+    src/ClipboardHistory.cpp
+    src/Focus.cpp
+    src/L10n.cpp
+    src/Lyrics.cpp)
+  target_compile_definitions(GlassIslandUnitTests PRIVATE
+    UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00
+    GLASSISLAND_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+  target_compile_options(GlassIslandUnitTests PRIVATE ${GLASSISLAND_COMPILE_OPTS})
   target_include_directories(GlassIslandUnitTests PRIVATE src)
   target_sources(GlassIslandUnitTests PRIVATE src/Settings.cpp)
-  target_link_libraries(GlassIslandUnitTests PRIVATE shell32 ole32 oleaut32 uuid version)
+  target_link_libraries(GlassIslandUnitTests PRIVATE shell32 ole32 oleaut32 uuid version dwrite winhttp windowscodecs)
   add_test(NAME GlassIsland.UnitTests COMMAND GlassIslandUnitTests)
 endif()

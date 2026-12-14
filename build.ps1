@@ -1,4 +1,4 @@
-param([switch]$Run, [switch]$Debug, [switch]$Test)
+param([switch]$Run, [switch]$Debug, [switch]$Test, [switch]$Strict, [switch]$Asan)
 $ErrorActionPreference = 'Stop'
 
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -43,7 +43,9 @@ if (Test-Path -LiteralPath $cache) {
         }
     }
 }
-cmake -S $PSScriptRoot -B $out -G Ninja "-DCMAKE_BUILD_TYPE=$config" -DBUILD_TESTING=ON
+$werrorOpt = if ($Strict) { 'ON' } else { 'OFF' }
+$asanOpt = if ($Asan) { 'ON' } else { 'OFF' }
+cmake -S $PSScriptRoot -B $out -G Ninja "-DCMAKE_BUILD_TYPE=$config" -DBUILD_TESTING=ON "-DGLASSISLAND_WERROR=$werrorOpt" "-DGLASSISLAND_ASAN=$asanOpt"
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 cmake --build $out
 if ($LASTEXITCODE) { exit $LASTEXITCODE }

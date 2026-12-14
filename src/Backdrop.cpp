@@ -10,22 +10,48 @@ Backdrop::~Backdrop() {
     if (m_copied) CloseHandle(m_copied);
 }
 
-bool Backdrop::Init(ID3D11Device* device, HMONITOR monitor) {
+bool Backdrop::Init(ID3D11Device* device, HMONITOR) {
     Shutdown();
+    if (!device) return false;
     m_device = device;
     m_device->GetImmediateContext(&m_ctx);
-    m_monitor = monitor;
     if (!m_stop) m_stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (!m_copied) m_copied = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    EnumerateAdapterOutputs();
     for (Target& t : m_targets)
         if (t.used && t.active) EnsureTexture(t);
-    if (!CreateDuplication()) Log(L"Desktop capture unavailable; using flat glass");
+    bool anyDup = false;
+    for (int o = 0; o < m_outputCount; ++o)
+        if (TargetsOnOutput(m_outputs[o].rect) != 0) anyDup |= CreateOutputDuplication(m_outputs[o]);
+    if (m_outputCount == 0) Log(L"Desktop capture unavailable; using flat glass");
+    (void)anyDup;
     return true;
+}
+
+void Backdrop::RefreshOutputs() {
+    if (!m_device) return;
+    const bool wasLive = IsLive();
+    HWND notify = m_notify;
+    UINT msg = m_msg;
+    if (wasLive) StopLive();
+    for (OutputSlot& o : m_outputs) {
+        o.dup.Reset();
+        o.dupFails = 0;
+    }
+    EnumerateAdapterOutputs();
+    m_refresh = true;
+    if (wasLive) StartLive(notify, msg);
 }
 
 void Backdrop::Shutdown() {
     StopLive();
-    m_dup.Reset();
+    for (OutputSlot& o : m_outputs) {
+        o.dup.Reset();
+        o.monitor = nullptr;
+        o.rect = {};
+        o.dupFails = 0;
+    }
+    m_outputCount = 0;
     for (Target& t : m_targets) {  // keep regions, drop GPU resources
         t.srv.Reset();
         t.tex.Reset();
@@ -34,33 +60,82 @@ void Backdrop::Shutdown() {
     }
     {
         std::lock_guard g(m_lock);
-        m_pending.Reset();
+        for (PendingOutput& p : m_pending) {
+            p.resource.Reset();
+            p.mask = 0;
+        }
     }
     m_ctx.Reset();
     m_device.Reset();
 }
 
-int Backdrop::AddTarget(const RECT& screenRegion) {
-    for (int i = 0; i < kMaxTargets; ++i) {
-        if (m_targets[i].used) continue;
-        {
-            std::lock_guard g(m_lock);
-            m_targets[i].used = true;
-            m_targets[i].region = screenRegion;
-        }
-        if (m_device) EnsureTexture(m_targets[i]);
-        return i;
+void Backdrop::EnumerateAdapterOutputs() {
+    m_outputCount = 0;
+    ComPtr<IDXGIDevice> dxgiDevice;
+    ComPtr<IDXGIAdapter> adapter;
+    if (!m_device || FAILED(m_device.As(&dxgiDevice)) || FAILED(dxgiDevice->GetAdapter(&adapter))) return;
+
+    ComPtr<IDXGIOutput> output;
+    for (UINT i = 0; m_outputCount < kMaxOutputs && adapter->EnumOutputs(i, &output) != DXGI_ERROR_NOT_FOUND; ++i) {
+        DXGI_OUTPUT_DESC desc{};
+        if (FAILED(output->GetDesc(&desc)) || !desc.AttachedToDesktop || !desc.Monitor) continue;
+        OutputSlot& slot = m_outputs[m_outputCount++];
+        slot.monitor = desc.Monitor;
+        slot.rect = desc.DesktopCoordinates;
+        slot.dup.Reset();
+        slot.dupFails = 0;
     }
-    return -1;
+}
+
+int Backdrop::AddTarget(const RECT& screenRegion) {
+    int slot = -1;
+    {
+        std::lock_guard g(m_lock);
+        for (int i = 0; i < kMaxTargets; ++i) {
+            if (m_targets[i].used) continue;
+            m_targets[i].used = true;
+            m_targets[i].active = true;
+            m_targets[i].fast = false;
+            m_targets[i].region = screenRegion;
+            slot = i;
+            break;
+        }
+    }
+    if (slot >= 0) {
+        if (m_device) EnsureTexture(m_targets[slot]);
+        m_refresh = true;
+    }
+    return slot;
+}
+
+void Backdrop::RemoveTarget(int id) {
+    if (id < 0 || id >= kMaxTargets) return;
+    Target& t = m_targets[id];
+    {
+        std::lock_guard g(m_lock);
+        t.used = false;
+        t.active = false;
+        t.fast = false;
+        t.region = {};
+    }
+    t.srv.Reset();
+    t.tex.Reset();
+    t.w = t.h = 0;
+    t.hasFrame = false;
 }
 
 void Backdrop::SetRegion(int id, const RECT& screenRegion) {
     if (id < 0 || id >= kMaxTargets) return;
+    bool changed = false;
+    bool active = false;
     {
         std::lock_guard g(m_lock);
+        changed = !EqualRect(&m_targets[id].region, &screenRegion);
         m_targets[id].region = screenRegion;
+        active = m_targets[id].active;
     }
-    if (m_device && m_targets[id].active) EnsureTexture(m_targets[id]);
+    if (m_device && active) EnsureTexture(m_targets[id]);
+    if (changed && active) m_refresh = true;
 }
 
 void Backdrop::SetFast(int id, bool fast) {
@@ -76,15 +151,16 @@ void Backdrop::SetActive(int id, bool active) {
         std::lock_guard g(m_lock);
         if (t.active == active) return;
         t.active = active;
-        if (!active) {  // hidden window: stop capturing for it and free its texture
-            t.srv.Reset();
-            t.tex.Reset();
-            t.w = t.h = 0;
-            t.hasFrame = false;
-        }
     }
-    if (active && m_device) EnsureTexture(t);
-    if (active) m_refresh = true;
+    if (!active) {
+        t.srv.Reset();
+        t.tex.Reset();
+        t.w = t.h = 0;
+        t.hasFrame = false;
+        return;
+    }
+    if (m_device) EnsureTexture(t);
+    m_refresh = true;
 }
 
 ID3D11ShaderResourceView* Backdrop::Srv(int id) const {
@@ -98,44 +174,47 @@ float Backdrop::MaxLod(int id) const {
     return m_targets[id].mips > 1 ? static_cast<float>(m_targets[id].mips - 1) : 0.f;
 }
 
-unsigned Backdrop::UsedMask() const {
+unsigned Backdrop::TargetsOnOutput(const RECT& outRect) const {
+    std::lock_guard g(m_lock);
     unsigned m = 0;
-    for (int i = 0; i < kMaxTargets; ++i)
-        if (m_targets[i].used && m_targets[i].active) m |= 1u << i;
+    for (int i = 0; i < kMaxTargets; ++i) {
+        if (!m_targets[i].used || !m_targets[i].active) continue;
+        RECT hit{};
+        if (IntersectRect(&hit, &m_targets[i].region, &outRect)) m |= (1u << i);
+    }
     return m;
 }
 
-bool Backdrop::CreateDuplication() {
-    m_dup.Reset();
+bool Backdrop::CreateOutputDuplication(OutputSlot& slot) {
+    slot.dup.Reset();
     ComPtr<IDXGIDevice> dxgiDevice;
     ComPtr<IDXGIAdapter> adapter;
-    if (!m_device || FAILED(m_device.As(&dxgiDevice)) || FAILED(dxgiDevice->GetAdapter(&adapter))) return false;
+    if (!m_device || !slot.monitor || FAILED(m_device.As(&dxgiDevice)) || FAILED(dxgiDevice->GetAdapter(&adapter)))
+        return false;
 
     ComPtr<IDXGIOutput> output;
     for (UINT i = 0; adapter->EnumOutputs(i, &output) != DXGI_ERROR_NOT_FOUND; ++i) {
         DXGI_OUTPUT_DESC desc{};
-        if (FAILED(output->GetDesc(&desc)) || desc.Monitor != m_monitor) continue;
+        if (FAILED(output->GetDesc(&desc)) || desc.Monitor != slot.monitor) continue;
 
         HRESULT hr = E_FAIL;
         ComPtr<IDXGIOutput5> out5;
         if (SUCCEEDED(output.As(&out5))) {
-            // Ask for 8-bit BGRA even on HDR desktops; Windows converts for us.
             const DXGI_FORMAT formats[] = {DXGI_FORMAT_B8G8R8A8_UNORM};
-            hr = out5->DuplicateOutput1(m_device.Get(), 0, 1, formats, &m_dup);
+            hr = out5->DuplicateOutput1(m_device.Get(), 0, 1, formats, &slot.dup);
         }
         if (FAILED(hr)) {
             ComPtr<IDXGIOutput1> out1;
-            if (SUCCEEDED(output.As(&out1))) hr = out1->DuplicateOutput(m_device.Get(), &m_dup);
+            if (SUCCEEDED(output.As(&out1))) hr = out1->DuplicateOutput(m_device.Get(), &slot.dup);
         }
         if (FAILED(hr)) {
-            if (m_dupFails++ == 0)  // once per streak: Windows refuses on the lock screen, UAC, protected content
+            if (slot.dupFails++ == 0)
                 Log(L"DuplicateOutput failed: 0x%08X (retrying quietly)", static_cast<unsigned>(hr));
             return false;
         }
-        if (m_dupFails) Log(L"Desktop capture back after %u tries", m_dupFails);
-        m_dupFails = 0;
-        std::lock_guard g(m_lock);
-        m_outputRect = desc.DesktopCoordinates;
+        if (slot.dupFails) Log(L"Desktop capture back after %u tries", slot.dupFails);
+        slot.dupFails = 0;
+        slot.rect = desc.DesktopCoordinates;
         return true;
     }
     return false;
@@ -157,7 +236,7 @@ bool Backdrop::EnsureTexture(Target& t) {
     D3D11_TEXTURE2D_DESC td{};
     td.Width = w;
     td.Height = h;
-    td.MipLevels = 0;  // full mip chain: cheap, high-quality frosting
+    td.MipLevels = 0;
     td.ArraySize = 1;
     td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
     td.SampleDesc.Count = 1;
@@ -173,7 +252,7 @@ bool Backdrop::EnsureTexture(Target& t) {
     return true;
 }
 
-void Backdrop::CopyFrom(IDXGIResource* resource, unsigned mask) {
+void Backdrop::CopyFrom(const RECT& out, IDXGIResource* resource, unsigned mask) {
     ComPtr<ID3D11Texture2D> src;
     if (!resource || FAILED(resource->QueryInterface(IID_PPV_ARGS(&src)))) return;
     D3D11_TEXTURE2D_DESC sd{};
@@ -183,20 +262,17 @@ void Backdrop::CopyFrom(IDXGIResource* resource, unsigned mask) {
         m_warnedFormat = true;
         return;
     }
-    RECT out;
-    {
-        std::lock_guard g(m_lock);
-        out = m_outputRect;
-    }
     for (int i = 0; i < kMaxTargets; ++i) {
         Target& t = m_targets[i];
-        if (!(mask & (1u << i)) || !t.used || !t.active || !t.tex) continue;
-        RECT region;
+        if (!(mask & (1u << i)) || !t.tex) continue;
+        RECT region{};
+        bool active = false;
         {
             std::lock_guard g(m_lock);
+            active = t.used && t.active;
             region = t.region;
         }
-        // region in output-local pixels, clipped to the output
+        if (!active) continue;
         const LONG left = region.left - out.left, top = region.top - out.top;
         const LONG srcL = std::max<LONG>(left, 0), srcT = std::max<LONG>(top, 0);
         const LONG srcR = std::min<LONG>(left + static_cast<LONG>(t.w), static_cast<LONG>(sd.Width));
@@ -213,35 +289,48 @@ void Backdrop::CopyFrom(IDXGIResource* resource, unsigned mask) {
 
 bool Backdrop::CaptureNow(UINT timeoutMs) {
     if (!m_device || IsLive()) return false;
-    if (!m_dup && !CreateDuplication()) return false;
+    bool anyOk = false;
+    for (int o = 0; o < m_outputCount; ++o) {
+        OutputSlot& slot = m_outputs[o];
+        const unsigned mask = TargetsOnOutput(slot.rect);
+        if (!mask) {
+            slot.dup.Reset();
+            continue;
+        }
+        if (!slot.dup && !CreateOutputDuplication(slot)) continue;
 
-    DXGI_OUTDUPL_FRAME_INFO info{};
-    ComPtr<IDXGIResource> resource;
-    const HRESULT hr = m_dup->AcquireNextFrame(timeoutMs, &info, &resource);
-    if (hr == DXGI_ERROR_WAIT_TIMEOUT) return true;  // nothing changed: keep the old images
-    if (FAILED(hr)) {
-        m_dup.Reset();
-        return false;
+        DXGI_OUTDUPL_FRAME_INFO info{};
+        ComPtr<IDXGIResource> resource;
+        const HRESULT hr = slot.dup->AcquireNextFrame(timeoutMs, &info, &resource);
+        if (hr == DXGI_ERROR_WAIT_TIMEOUT) {
+            anyOk = true;
+            continue;
+        }
+        if (FAILED(hr)) {
+            slot.dup.Reset();
+            continue;
+        }
+        CopyFrom(slot.rect, resource.Get(), mask);
+        resource.Reset();
+        slot.dup->ReleaseFrame();
+        anyOk = true;
     }
-    CopyFrom(resource.Get(), UsedMask());
-    resource.Reset();
-    m_dup->ReleaseFrame();
-    return true;
+    return anyOk;
 }
 
-unsigned Backdrop::DirtyMask(const DXGI_OUTDUPL_FRAME_INFO& info) {
+unsigned Backdrop::DirtyMaskForOutput(OutputSlot& slot, const DXGI_OUTDUPL_FRAME_INFO& info, unsigned candidateMask) {
     RECT regions[kMaxTargets]{};
     unsigned used = 0;
     {
         std::lock_guard g(m_lock);
         for (int i = 0; i < kMaxTargets; ++i) {
-            if (!m_targets[i].used || !m_targets[i].active) continue;
+            if (!(candidateMask & (1u << i)) || !m_targets[i].used || !m_targets[i].active) continue;
             used |= 1u << i;
             regions[i] = m_targets[i].region;
-            OffsetRect(&regions[i], -m_outputRect.left, -m_outputRect.top);
+            OffsetRect(&regions[i], -slot.rect.left, -slot.rect.top);
         }
     }
-    if (info.TotalMetadataBufferSize == 0) return used;  // no metadata: assume changed
+    if (!used || info.TotalMetadataBufferSize == 0) return used;
     if (m_meta.size() < info.TotalMetadataBufferSize) m_meta.resize(info.TotalMetadataBufferSize);
 
     unsigned mask = 0;
@@ -252,13 +341,13 @@ unsigned Backdrop::DirtyMask(const DXGI_OUTDUPL_FRAME_INFO& info) {
         }
     };
     UINT bytes = 0;
-    if (SUCCEEDED(m_dup->GetFrameMoveRects(static_cast<UINT>(m_meta.size()),
-                                           reinterpret_cast<DXGI_OUTDUPL_MOVE_RECT*>(m_meta.data()), &bytes))) {
+    if (SUCCEEDED(slot.dup->GetFrameMoveRects(static_cast<UINT>(m_meta.size()),
+                                              reinterpret_cast<DXGI_OUTDUPL_MOVE_RECT*>(m_meta.data()), &bytes))) {
         const auto* moves = reinterpret_cast<const DXGI_OUTDUPL_MOVE_RECT*>(m_meta.data());
         for (UINT i = 0; i < bytes / sizeof(DXGI_OUTDUPL_MOVE_RECT); ++i) test(moves[i].DestinationRect);
     }
-    if (FAILED(m_dup->GetFrameDirtyRects(static_cast<UINT>(m_meta.size()), reinterpret_cast<RECT*>(m_meta.data()),
-                                         &bytes)))
+    if (FAILED(slot.dup->GetFrameDirtyRects(static_cast<UINT>(m_meta.size()), reinterpret_cast<RECT*>(m_meta.data()),
+                                            &bytes)))
         return used;
     const auto* rects = reinterpret_cast<const RECT*>(m_meta.data());
     for (UINT i = 0; i < bytes / sizeof(RECT); ++i) test(rects[i]);
@@ -278,8 +367,10 @@ void Backdrop::StopLive() {
     SetEvent(m_stop);
     m_thread.join();
     std::lock_guard g(m_lock);
-    m_pending.Reset();
-    m_pendingMask = 0;
+    for (PendingOutput& p : m_pending) {
+        p.resource.Reset();
+        p.mask = 0;
+    }
 }
 
 void Backdrop::ThreadMain() {
@@ -287,81 +378,132 @@ void Backdrop::ThreadMain() {
     DWORD lastCheck = 0;
     bool paused = false;
     while (WaitForSingleObject(m_stop, 0) != WAIT_OBJECT_0) {
-        // Full-screen game or presentation: stop capturing entirely (no overhead for games).
         const DWORD now = GetTickCount();
         if (now - lastCheck > 2000) {
             lastCheck = now;
             QUERY_USER_NOTIFICATION_STATE st{};
             paused = SUCCEEDED(SHQueryUserNotificationState(&st)) &&
                      (st == QUNS_RUNNING_D3D_FULL_SCREEN || st == QUNS_PRESENTATION_MODE);
-            if (paused) m_dup.Reset();
+            if (paused) {
+                for (int o = 0; o < m_outputCount; ++o) m_outputs[o].dup.Reset();
+            }
         }
         if (paused || m_suspended) {
-            if (m_suspended) m_dup.Reset();
+            if (m_suspended) {
+                for (int o = 0; o < m_outputCount; ++o) m_outputs[o].dup.Reset();
+            }
             WaitForSingleObject(m_stop, m_suspended ? 500 : 2000);
             continue;
         }
-        if (m_refresh.exchange(false)) m_dup.Reset();  // a target was (re)activated: next frame is a full one
-        if (!m_dup && !CreateDuplication()) {
-            // back off while Windows keeps refusing (1 s, 2 s, 4 s ... 15 s): no busy retry loop
-            const DWORD wait = std::min<DWORD>(15000, 1000u << std::min(m_dupFails > 0 ? m_dupFails - 1 : 0u, 4u));
+        if (m_refresh.exchange(false)) {
+            for (int o = 0; o < m_outputCount; ++o) m_outputs[o].dup.Reset();
+        }
+
+        unsigned outMasks[kMaxOutputs]{};
+        int neededCount = 0;
+        for (int o = 0; o < m_outputCount; ++o) {
+            outMasks[o] = TargetsOnOutput(m_outputs[o].rect);
+            if (outMasks[o]) ++neededCount;
+            else m_outputs[o].dup.Reset();  // release unused monitor duplication
+        }
+        if (neededCount == 0) {
+            WaitForSingleObject(m_stop, 250);
+            continue;
+        }
+
+        ComPtr<IDXGIResource> acquired[kMaxOutputs];
+        bool holdingFrame[kMaxOutputs]{};
+        unsigned dirtyMasks[kMaxOutputs]{};
+        bool anyDirty = false;
+        bool anyReady = false;
+        unsigned maxFails = 0;
+
+        for (int o = 0; o < m_outputCount; ++o) {
+            if (!outMasks[o]) continue;
+            OutputSlot& slot = m_outputs[o];
+            if (!slot.dup && !CreateOutputDuplication(slot)) {
+                maxFails = std::max(maxFails, slot.dupFails);
+                continue;
+            }
+            anyReady = true;
+            DXGI_OUTDUPL_FRAME_INFO info{};
+            const UINT waitMs = (neededCount == 1) ? 500 : 16;
+            const HRESULT hr = slot.dup->AcquireNextFrame(waitMs, &info, &acquired[o]);
+            if (hr == DXGI_ERROR_WAIT_TIMEOUT) continue;
+            if (FAILED(hr)) {
+                slot.dup.Reset();
+                continue;
+            }
+            holdingFrame[o] = true;
+            const unsigned dirty = info.LastPresentTime.QuadPart != 0 ? DirtyMaskForOutput(slot, info, outMasks[o]) : 0;
+            if (dirty) {
+                dirtyMasks[o] = dirty;
+                anyDirty = true;
+            } else {
+                acquired[o].Reset();
+                slot.dup->ReleaseFrame();
+                holdingFrame[o] = false;
+            }
+        }
+
+        if (!anyReady) {
+            const DWORD wait = std::min<DWORD>(15000, 1000u << std::min(maxFails > 0 ? maxFails - 1 : 0u, 4u));
             WaitForSingleObject(m_stop, wait);
             continue;
         }
 
-        DXGI_OUTDUPL_FRAME_INFO info{};
-        ComPtr<IDXGIResource> resource;
-        const HRESULT hr = m_dup->AcquireNextFrame(500, &info, &resource);
-        if (hr == DXGI_ERROR_WAIT_TIMEOUT) continue;
-        if (FAILED(hr)) {  // mode change, secure desktop (UAC), etc.: rebuild shortly
-            m_dup.Reset();
-            WaitForSingleObject(m_stop, 500);
-            continue;
-        }
-
-        // LastPresentTime == 0 means only the mouse moved.
-        const unsigned mask = info.LastPresentTime.QuadPart != 0 ? DirtyMask(info) : 0;
-        if (mask) {
+        if (anyDirty) {
             {
                 std::lock_guard g(m_lock);
-                m_pending = resource;
-                m_pendingMask = mask;
+                for (int o = 0; o < m_outputCount; ++o) {
+                    m_pending[o].resource = acquired[o];
+                    m_pending[o].mask = dirtyMasks[o];
+                }
             }
             ResetEvent(m_copied);
             PostMessageW(m_notify, m_msg, 0, 0);
             HANDLE wait[2] = {m_copied, m_stop};
             WaitForMultipleObjects(2, wait, FALSE, 1000);
             std::lock_guard g(m_lock);
-            m_pending.Reset();
-            m_pendingMask = 0;
+            for (int o = 0; o < m_outputCount; ++o) {
+                m_pending[o].resource.Reset();
+                m_pending[o].mask = 0;
+            }
         }
-        resource.Reset();
-        m_dup->ReleaseFrame();
+
+        for (int o = 0; o < m_outputCount; ++o) {
+            if (holdingFrame[o]) {
+                acquired[o].Reset();
+                if (m_outputs[o].dup) m_outputs[o].dup->ReleaseFrame();
+            }
+        }
 
         bool fast = false;
         {
             std::lock_guard g(m_lock);
             for (const Target& t : m_targets) fast = fast || (t.used && t.active && t.fast);
         }
-        WaitForSingleObject(m_stop, fast ? 33 : 200);  // cap the update rate
+        WaitForSingleObject(m_stop, fast ? 33 : 200);
     }
 }
 
 unsigned Backdrop::OnFrameReady() {
-    ComPtr<IDXGIResource> resource;
-    unsigned mask = 0;
+    PendingOutput local[kMaxOutputs];
     {
         std::lock_guard g(m_lock);
-        resource = m_pending;
-        mask = m_pendingMask;
+        for (int o = 0; o < m_outputCount; ++o) {
+            local[o] = std::move(m_pending[o]);
+            m_pending[o].mask = 0;
+        }
     }
-    if (resource) CopyFrom(resource.Get(), mask);
-    resource.Reset();
-    {
-        std::lock_guard g(m_lock);
-        m_pending.Reset();
-        m_pendingMask = 0;
+    unsigned totalMask = 0;
+    for (int o = 0; o < m_outputCount; ++o) {
+        if (local[o].resource && local[o].mask) {
+            CopyFrom(m_outputs[o].rect, local[o].resource.Get(), local[o].mask);
+            totalMask |= local[o].mask;
+        }
+        local[o].resource.Reset();
     }
     SetEvent(m_copied);
-    return mask;
+    return totalMask;
 }

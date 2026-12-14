@@ -9,9 +9,16 @@
 #include "ClipKind.h"
 #include "TaskbarClicks.h"
 #include "AudioMixer.h"
+#include "ActivityActions.h"
+#include "ClipboardHistory.h"
+#include "Extras.h"
+#include "L10n.h"
+#include "Lyrics.h"
 
 #include <atomic>
 #include <chrono>
+#include <fstream>
+#include <sstream>
 #include <thread>
 
 #include <iostream>
@@ -147,6 +154,28 @@ void TestLiveJson() {
     Check(!LiveJson::ParseObject(R"({"n":1} trailing)", object), "reject trailing data");
     Check(!LiveJson::ParseObject(R"({"n":1,})", object), "reject trailing comma");
     Check(!LiveJson::ParseObject(R"({"n":1e999})", object), "reject non-finite number");
+    Check(!LiveJson::ParseObject(R"({"b":trueish})", object), "reject invalid keyword suffix");
+
+    // Nested objects and homogeneous arrays (Open-Meteo weather payload format)
+    LiveJson::Object wx;
+    Check(LiveJson::ParseObject(
+              R"({"current":{"temperature_2m":22.4,"weather_code":1,"is_day":1},"hourly":{"time":["2026-12-14T20:00","2026-12-14T21:00"],"temperature_2m":[22.4,20.8]}})",
+              wx),
+          "parse nested objects and arrays");
+    Check(wx.objects.count("current") && wx.objects["current"].numbers["temperature_2m"] == 22.4, "read nested object number");
+    Check(wx.objects["hourly"].stringArrays["time"].size() == 2 &&
+              wx.objects["hourly"].numberArrays["temperature_2m"][1] == 20.8,
+          "read nested string and number arrays");
+
+    // Root array of objects (LRCLIB search payload format)
+    std::vector<LiveJson::Object> items;
+    Check(LiveJson::ParseArray(R"([{"trackName":"A","syncedLyrics":null},{"trackName":"B","syncedLyrics":"[00:05.00] Hello","duration":195.5}])",
+                               items) &&
+              items.size() == 2,
+          "parse root array of objects");
+    Check(!items[0].strings.count("syncedLyrics") && items[1].strings["syncedLyrics"] == "[00:05.00] Hello" &&
+              items[1].numbers["duration"] == 195.5,
+          "read fields from parsed object array");
 }
 
 void TestBackgroundTasks() {
@@ -323,6 +352,108 @@ void TestMediaSourceMatch() {
           "a similar package does not match");
     Check(!M::SourceMatches(L"", L"C:\\a.exe") && !M::SourceMatches(L"a", L""), "empty never matches");
 }
+
+void TestActivityActionsSafety() {
+    using ActivityActions::IsSafeDocumentPath;
+    Check(IsSafeDocumentPath(L"C:\\Users\\user\\Documents\\report.pdf"), "allow standard pdf path");
+    Check(IsSafeDocumentPath(L"D:\\Screenshots\\capture.PNG"), "allow uppercase image extension");
+    Check(IsSafeDocumentPath(L"notes.md"), "allow relative markdown file");
+
+    Check(!IsSafeDocumentPath(L"C:\\Tools\\payload.exe"), "reject exe");
+    Check(!IsSafeDocumentPath(L"C:\\Tools\\script.ps1"), "reject powershell script");
+    Check(!IsSafeDocumentPath(L"C:\\Tools\\console.msc"), "reject mmc snap-in");
+    Check(!IsSafeDocumentPath(L"C:\\Tools\\help.chm"), "reject compiled html help");
+    Check(!IsSafeDocumentPath(L"C:\\Tools\\shortcut.lnk"), "reject shortcut");
+    Check(!IsSafeDocumentPath(L"C:\\Users\\user\\report.pdf."), "reject trailing dot spoofing");
+    Check(!IsSafeDocumentPath(L"C:\\Users\\user\\report.pdf "), "reject trailing space spoofing");
+    Check(!IsSafeDocumentPath(L"C:\\Users\\user\\report.pdf::$DATA"), "reject NTFS alternate data stream");
+    Check(!IsSafeDocumentPath(L"C:\\Users\\user\\evil.exe:note.txt"), "reject named ADS extension spoofing");
+    Check(!IsSafeDocumentPath(L"\\\\?\\C:\\Users\\user\\report.pdf"), "reject verbatim device prefix");
+    Check(!IsSafeDocumentPath(L"\\\\.\\pipe\\GlassIsland"), "reject device pipe path");
+    Check(!IsSafeDocumentPath(L"C:\\Users\\user\\\"report\".pdf"), "reject embedded quotes");
+}
+
+void TestLyricsParser() {
+    const auto lines = Lyrics::ParseLrc(
+        L"[ti:Song]\r\n"
+        L"[ar:Artist]\r\n"
+        L"[00:24.50] Second line  \r\n"
+        L"[00:10.00][00:35.25]   Chorus line \n"
+        L"[invalid] ignored\n");
+    Check(lines.size() == 3, "parse multi-tag LRC and ignore metadata");
+    if (lines.size() == 3) {
+        Check(lines[0].t == 10.0 && lines[0].text == L"Chorus line", "first sorted lyric line");
+        Check(lines[1].t == 24.5 && lines[1].text == L"Second line", "second sorted lyric line");
+        Check(lines[2].t == 35.25 && lines[2].text == L"Chorus line", "repeated timestamp expanded and sorted");
+    }
+}
+
+void TestL10nCatalog() {
+    L10n::LoadCatalogFromUtf8(
+        "# comment\n"
+        "#rtl=1\n"
+        "Clear = \xD8\xB5\xD8\xA7\xD9\x81\xD9\x8A\n"
+        "Line\\nbreak = A\\nB\n"
+        "A \\= B = X \\= Y\n"
+        "Same = Same\n",
+        L"ar-EG");
+    Check(L10n::Active() && L10n::Rtl() && L10n::Code() == L"ar-EG", "Arabic catalog enables RTL");
+    Check(std::wstring(L10n::Tr(L"Clear")) == L"\u0635\u0627\u0641\u064A", "translate UTF-8 Arabic entry");
+    Check(std::wstring(L10n::Tr(L"Line\nbreak")) == L"A\nB", "unescape newline in key and value");
+    Check(std::wstring(L10n::Tr(L"A = B")) == L"X = Y", "unescape literal equals");
+    Check(std::wstring(L10n::Tr(L"Untranslated")) == L"Untranslated", "fallback to English when missing");
+
+#ifdef GLASSISLAND_SOURCE_DIR
+    std::ifstream arFile(std::string(GLASSISLAND_SOURCE_DIR) + "/lang/ar-EG.lang", std::ios::binary);
+    std::stringstream buf;
+    buf << arFile.rdbuf();
+    L10n::LoadCatalogFromUtf8(buf.str(), L"ar-EG");
+    Check(L10n::Active() && L10n::Rtl(), "load shipped ar-EG.lang");
+    Check(std::wstring(L10n::Tr(L"Thunderstorm")) != L"Thunderstorm", "shipped ar-EG translates weather");
+    Check(L10n::Fmt(L"App volume  %d%%", 75) != L"App volume  75%", "shipped ar-EG formats app volume");
+#endif
+
+    L10n::LoadCatalogFromUtf8("", L"en-US");
+    Check(!L10n::Active() && !L10n::Rtl(), "reset L10n back to English");
+}
+
+void TestClipboardHistoryModel() {
+    ClipboardHistory hist;
+    hist.AddPinned(L"pin-1");
+    hist.AddPinned(L"pin-2");
+    Check(hist.PinnedTexts().size() == 2, "add pinned snippets");
+
+    for (int i = 0; i < 12; ++i) hist.RecordText(L"item-" + std::to_wstring(i));
+    // 2 pins + kMax (10) unpinned = 12 total; oldest unpinned (item-0, item-1) evicted
+    Check(hist.Entries().size() == 2 + ClipboardHistory::kMax, "cap unpinned history at kMax while keeping pins");
+    Check(hist.Entries()[0].pinned && hist.Entries()[1].pinned, "pins stay at front");
+    Check(hist.Entries()[2].text == L"item-11", "newest unpinned sits right after pins");
+
+    // Re-copying an existing unpinned entry deduplicates and moves it right after pins
+    hist.RecordText(L"item-5");
+    Check(hist.Entries().size() == 2 + ClipboardHistory::kMax && hist.Entries()[2].text == L"item-5",
+          "re-copied entry moves to front without duplicating");
+
+    // Re-copying an already-pinned text does not duplicate or unpin it
+    hist.RecordText(L"pin-1");
+    Check(hist.Entries()[0].text == L"pin-1" && hist.Entries()[0].pinned && hist.Entries()[2].text == L"item-5",
+          "re-copied pinned text stays in pin slot");
+
+    hist.Clear();
+    Check(hist.Entries().size() == 2 && hist.PinnedTexts().size() == 2, "clear removes unpinned only");
+    hist.TogglePin(0);
+    Check(hist.PinnedTexts().size() == 1 && !hist.Entries()[1].pinned, "toggle pin unpins entry");
+}
+
+void TestFocusAllowList() {
+    Check(Focus::Allows(L"Teams; Slack ; Calendar", L"Microsoft Teams", L"MSTeams_8wekyb3d8bbwe!MSTeams"),
+          "focus allow-list matches app display name");
+    Check(Focus::Allows(L"Teams; zune", L"Media Player", L"Microsoft.ZuneMusic_8wekyb3d8bbwe!App"),
+          "focus allow-list matches AUMID case-insensitively");
+    Check(!Focus::Allows(L"Teams; ; Slack", L"Discord", L"com.squirrel.Discord.Discord"),
+          "focus allow-list blocks unlisted apps and ignores empty tokens");
+    Check(!Focus::Allows(L"", L"Teams", L"MSTeams"), "empty focus allow-list allows nothing");
+}
 }
 
 int main() {
@@ -339,6 +470,11 @@ int main() {
     TestTaskbarButtons();
     TestMediaSourceMatch();
     TestHsl();
+    TestActivityActionsSafety();
+    TestLyricsParser();
+    TestL10nCatalog();
+    TestClipboardHistoryModel();
+    TestFocusAllowList();
     if (failures) return 1;
     std::cout << "All GlassIsland unit tests passed.\n";
     return 0;

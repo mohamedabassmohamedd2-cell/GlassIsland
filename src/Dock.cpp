@@ -538,6 +538,7 @@ void Dock::Show(bool show) {
 
 void Dock::ApplyVisibility() {
     const bool visible = m_userShown && !m_fullscreen && !m_fsApp;
+    if (m_backdrop && m_bdTarget >= 0) m_backdrop->SetActive(m_bdTarget, visible);
     if (visible == (IsWindowVisible(m_hwnd) != FALSE)) return;
     if (visible) {
         if (onWake) onWake();
@@ -649,10 +650,7 @@ void Dock::Layout() {
         m_bdTarget = m_backdrop->AddTarget(wr);
     else
         m_backdrop->SetRegion(m_bdTarget, wr);
-    if (const bool primary = OnPrimary(); primary != m_bdOnPrimary) {  // the capture covers the primary monitor only
-        m_bdOnPrimary = primary;
-        m_backdrop->SetActive(m_bdTarget, primary);
-    }
+    m_backdrop->SetActive(m_bdTarget, m_userShown && !m_fullscreen && !m_fsApp);
 
     // Icons are rasterised once at their largest (magnified) size; Fluent never magnifies, so
     // twice the resting size: plenty for a clean high-quality downscale to the exact resting pixels.

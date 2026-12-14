@@ -171,7 +171,6 @@ private:
     std::map<std::wstring, int> m_badges;
     DockPopup m_popup;
     HMONITOR m_monitor = nullptr;
-    bool m_bdOnPrimary = true;
     std::thread m_pinThread;
     HANDLE m_pinStop = nullptr;
     std::thread m_trashThread;

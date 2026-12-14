@@ -339,7 +339,7 @@ void Dock::Render(double now) {
     // Pass 1: liquid glass body (shared shader with the island).
     const bool shaderGlass = m_renderer.HasGlass();
     if (shaderGlass) {
-        ID3D11ShaderResourceView* srv = m_settings.liquid && OnPrimary() ? m_backdrop->Srv(m_bdTarget) : nullptr;
+        ID3D11ShaderResourceView* srv = m_settings.liquid ? m_backdrop->Srv(m_bdTarget) : nullptr;
         GlassParams gp{};
         gp.cx = cx * s;
         gp.cy = (bodyT + bodyH / 2) * s;

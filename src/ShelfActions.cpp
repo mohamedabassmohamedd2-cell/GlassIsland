@@ -1,4 +1,5 @@
 #include "ShelfActions.h"
+#include "L10n.h"
 #include "Live.h"
 #include "Log.h"
 #include <shlwapi.h>
@@ -62,7 +63,8 @@ void Working(HWND notify, const std::wstring& id, const std::wstring& title, con
 void ZipFiles(HWND notify, std::vector<std::wstring> paths) {
     const std::wstring dir = Dir(paths[0]);
     const std::wstring out = Unique(dir, paths.size() == 1 ? Stem(paths[0]) : L"Archive", L".zip");
-    Working(notify, L"shelf:zip", L"Zipping", std::to_wstring(paths.size()) + (paths.size() == 1 ? L" item" : L" items"));
+    Working(notify, L"shelf:zip", L10n::Tr(L"Zipping"),
+            L10n::Fmt(paths.size() == 1 ? L"%zu item" : L"%zu items", paths.size()));
     wchar_t sys[MAX_PATH];
     GetSystemDirectoryW(sys, MAX_PATH);
     std::wstring cmd = L"\"" + std::wstring(sys) + L"\\tar.exe\" -a -c -f \"" + out + L"\"";
@@ -79,11 +81,11 @@ void ZipFiles(HWND notify, std::vector<std::wstring> paths) {
         CloseHandle(pi.hProcess);
     }
     if (code == 0 && Exists(out)) {
-        Report(notify, L"shelf:zip", L"Zipped", Name(out), out, true);
+        Report(notify, L"shelf:zip", L10n::Tr(L"Zipped"), Name(out), out, true);
     } else {
         if (Exists(out)) DeleteFileW(out.c_str());
         Log(L"Shelf: zip failed (%lu)", code);
-        Report(notify, L"shelf:zip", L"Couldn't zip", L"A file may be in use", L"", false);
+        Report(notify, L"shelf:zip", L10n::Tr(L"Couldn't zip"), L10n::Tr(L"A file may be in use"), L"", false);
     }
 }
 
@@ -142,7 +144,7 @@ void ConvertImages(HWND notify, std::vector<std::wstring> paths, int action) {
     for (const auto& p : paths) {
         if (!ShelfActions::IsImage(p)) continue;
         ++images;
-        Working(notify, L"shelf:convert", L"Converting", Name(p) + L" \u2192 " + label);
+        Working(notify, L"shelf:convert", L10n::Tr(L"Converting"), Name(p) + L" \u2192 " + label);
         const std::wstring dst = Unique(Dir(p), Stem(p), ext);
         if (wic && ConvertOne(wic.Get(), p, dst, container)) {
             ++done;
@@ -155,11 +157,11 @@ void ConvertImages(HWND notify, std::vector<std::wstring> paths, int action) {
     wic.Reset();
     CoUninitialize();
     if (done)
-        Report(notify, L"shelf:convert", L"Converted to " + label,
-               done == 1 ? Name(last) : std::to_wstring(done) + L" of " + std::to_wstring(images) + L" pictures", last, true);
+        Report(notify, L"shelf:convert", L10n::Fmt(L"Converted to %s", label.c_str()),
+               done == 1 ? Name(last) : L10n::Fmt(L"%d of %d pictures", done, images), last, true);
     else
-        Report(notify, L"shelf:convert", L"Couldn't convert", images ? L"Windows can't read or write these pictures" : L"No pictures",
-               L"", false);
+        Report(notify, L"shelf:convert", L10n::Tr(L"Couldn't convert"),
+               L10n::Tr(images ? L"Windows can't read or write these pictures" : L"No pictures"), L"", false);
 }
 }  // namespace
 
@@ -198,8 +200,8 @@ void ShelfActions::Run(HWND notify, int action, std::vector<std::wstring> paths)
             }
             CloseClipboard();
         }
-        Report(notify, L"shelf:paths", L"Paths copied",
-               paths.size() == 1 ? Name(paths[0]) : std::to_wstring(paths.size()) + L" paths", L"", true);
+        Report(notify, L"shelf:paths", L10n::Tr(L"Paths copied"),
+               paths.size() == 1 ? Name(paths[0]) : L10n::Fmt(L"%zu paths", paths.size()), L"", true);
         return;
     }
     BackgroundTasks::Start(L"shelf action", [notify, action, paths = std::move(paths)]() mutable {

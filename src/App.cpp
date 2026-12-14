@@ -2,6 +2,7 @@
 #include "AppBarAsync.h"
 #include "GlassMenu.h"
 #include "App.h"
+#include "ActivityActions.h"
 #include "L10n.h"
 #include "Theme.h"
 #include "WallpaperAccent.h"
@@ -19,8 +20,6 @@
 #include "Crash.h"
 #include <wtsapi32.h>
 #include <dbt.h>
-
-static bool FocusAllows(const std::wstring& list, const Toast& t);
 
 namespace {
 enum : UINT { ID_SHOW = 100, ID_STARTUP, ID_EDIT, ID_RELOAD, ID_EXIT, ID_LIQUID, ID_SCREENSHOTS, ID_DOCK, ID_SETTINGS, ID_REPLACE,
@@ -198,11 +197,9 @@ bool App::Init(HINSTANCE instance) {
         if (!m_settings.islandHeat) return;
         IslandActivity a;
         a.kind = IslandActivity::Heat;
-        a.title = h.name + L" is working hard";
-        wchar_t sub[64];
-        swprintf_s(sub, L"%.0f%% CPU for a while", h.share * 100.f);
-        a.sub = sub;
-        a.button = L"Quit";
+        a.title = L10n::Fmt(L"%s is working hard", h.name.c_str());
+        a.sub = L10n::Fmt(L"%.0f%% CPU for a while", h.share * 100.f);
+        a.button = L10n::Tr(L"Quit");
         a.pid = h.pid;
         m_island.ShowActivity(a);
     };
@@ -298,7 +295,7 @@ bool App::Init(HINSTANCE instance) {
     m_nc.onCounts = [this](const std::map<std::wstring, int>& c) { m_dock.SetBadges(c); };
     m_nc.onWake = [this] { Snapshot(); };
     m_nc.onNewToast = [this](const Toast& t, const IconPixels* icon) {
-        if (FocusActive() && !FocusAllows(m_settings.focusAllow, t)) {  // Focus: kept in the center, not shown
+        if (FocusActive() && !Focus::Allows(m_settings.focusAllow, t.app, t.aumid)) {  // Focus: kept in the center, not shown
             ++m_focusHeld;
             return;
         }
@@ -611,7 +608,9 @@ void App::ConfigureGlass() {
         m_backdrop.Shutdown();
     } else {
         if (!m_backdrop.IsReady() || m_backdrop.Device() != m_gpu.Device())
-            m_backdrop.Init(m_gpu.Device(), MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY));
+            m_backdrop.Init(m_gpu.Device());
+        else
+            m_backdrop.RefreshOutputs();
         if (live) {
             m_backdrop.StartLive(m_host, WM_APP_BACKDROP);
         } else {
@@ -622,6 +621,7 @@ void App::ConfigureGlass() {
     m_island.OnBackdropUpdated();
     m_dock.OnBackdropUpdated();
     m_bar.OnBackdropUpdated();
+    for (auto& b : m_extraBars) b->OnBackdropUpdated();
     m_launcher.OnBackdropUpdated();
     m_cc.OnBackdropUpdated();
     m_nc.OnBackdropUpdated();
@@ -658,6 +658,7 @@ void App::SnapshotDone() {
     m_island.OnBackdropUpdated();
     m_dock.OnBackdropUpdated();
     m_bar.OnBackdropUpdated();
+    for (auto& b : m_extraBars) b->OnBackdropUpdated();
     m_launcher.OnBackdropUpdated();
     m_cc.OnBackdropUpdated();
     m_nc.OnBackdropUpdated();
@@ -823,469 +824,8 @@ void App::ApplySettings() {
     ConfigureGlass();
 }
 
-void App::SetThemeAccent(const Settings& e) {
-    static const float kWindowsBlue[3] = {0.04f, 0.52f, 1.f};
-    std::copy_n(e.wallpaperAccent && m_hasWallAccent ? m_wallAccent : kWindowsBlue, 3, Theme::g_accent);
-}
-
-void App::UpdateClipboard() {
-    if (m_settings.clipHistory && !m_clipHist.Running()) {
-        if (!m_clipHist.Start(m_host)) Log(L"Clipboard shelf unavailable: %lu", GetLastError());
-        else LoadPins();
-    } else if (!m_settings.clipHistory && m_clipHist.Running()) {
-        m_clipHist.Stop();  // also forgets everything it held
-        PushClips(false);
-    }
-}
-
-void App::ReadClipboard() {
-    KillTimer(m_host, kTimerClip);
-    const int r = m_clipHist.OnUpdate();
-    if (r > 0) PushClips(true);
-    else if (r < 0 && ++m_clipRetries <= 5) SetTimer(m_host, kTimerClip, 80, nullptr);  // clipboard busy: retry
-}
-
-// Pinned snippets are the one part of the clipboard shelf written to disk (the user chose to
-// keep them): [Clipboard] Pins=n, Pin0..Pin(n-1), with \ \n \r escaped. Text only.
-void App::LoadPins() {
-    const int n = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Clipboard", L"Pins", 0, m_settings.path.c_str())), 0,
-                             static_cast<int>(ClipboardHistory::kMaxPins));
-    std::vector<wchar_t> buf(16384);
-    for (int i = 0; i < n; ++i) {
-        const std::wstring key = L"Pin" + std::to_wstring(i);
-        GetPrivateProfileStringW(L"Clipboard", key.c_str(), L"", buf.data(), static_cast<DWORD>(buf.size()), m_settings.path.c_str());
-        std::wstring raw = buf.data(), text;
-        for (size_t k = 0; k < raw.size(); ++k) {
-            if (raw[k] == L'\\' && k + 1 < raw.size()) {
-                const wchar_t c = raw[++k];
-                text += c == L'n' ? L'\n' : c == L'r' ? L'\r' : c;
-            } else {
-                text += raw[k];
-            }
-        }
-        m_clipHist.AddPinned(text);
-    }
-    if (n) PushClips(false);
-}
-
-void App::SavePins() {
-    const std::vector<std::wstring> pins = m_clipHist.PinnedTexts();
-    const int old = static_cast<int>(GetPrivateProfileIntW(L"Clipboard", L"Pins", 0, m_settings.path.c_str()));
-    for (size_t i = 0; i < pins.size(); ++i) {
-        std::wstring esc;
-        for (wchar_t c : pins[i]) {
-            if (c == L'\\') esc += L"\\\\";
-            else if (c == L'\n') esc += L"\\n";
-            else if (c == L'\r') esc += L"\\r";
-            else esc += c;
-        }
-        IniWrite(L"Clipboard", (L"Pin" + std::to_wstring(i)).c_str(), esc.c_str(), m_settings.path.c_str());
-    }
-    for (int i = static_cast<int>(pins.size()); i < old; ++i)
-        IniWrite(L"Clipboard", (L"Pin" + std::to_wstring(i)).c_str(), nullptr, m_settings.path.c_str());
-    IniWrite(L"Clipboard", L"Pins", std::to_wstring(pins.size()).c_str(), m_settings.path.c_str());
-}
-
-void App::PushClips(bool added) {
-    std::vector<IslandClip> out;
-    for (const auto& e : m_clipHist.Entries()) {
-        IslandClip c;
-        c.kind = static_cast<IslandClip::Kind>(e.kind);
-        if (e.kind == ClipboardHistory::Entry::Text) {  // a short one-paragraph snippet
-            bool space = false;
-            for (wchar_t ch : e.text) {
-                if (c.text.size() >= 200) break;
-                const bool ws = ch == L' ' || ch == L'\t' || ch == L'\r' || ch == L'\n';
-                if (ws) {
-                    if (!space && !c.text.empty()) c.text += L' ';
-                    space = true;
-                } else {
-                    c.text += ch;
-                    space = false;
-                }
-            }
-        } else {
-            c.text = e.text;
-        }
-        c.w = e.thumbW;
-        c.h = e.thumbH;
-        c.thumb = e.thumb;
-        c.pinned = e.pinned;
-        out.push_back(std::move(c));
-    }
-    m_island.SetClips(out, added);
-}
-
-// Accent from the wallpaper: cached per wallpaper (path + timestamp) in settings.ini, so
-// startup never decodes an image; a new wallpaper is sampled on a background thread.
-void App::UpdateAccent() {
-    if (m_host) SetTimer(m_host, kTimerWallpaper, 10 * 60 * 1000, nullptr);
-    if (!m_settings.wallpaperAccent) return;
-    const std::wstring sig = WallpaperAccent::Signature();
-    if (sig == m_wallSig || m_accentBusy) return;
-    m_wallSig = sig;
-    wchar_t cache[600]{};
-    GetPrivateProfileStringW(L"Appearance", L"WallpaperAccentCache", L"", cache, 600, m_settings.path.c_str());
-    const wchar_t* bar = wcschr(cache, L'|');
-    if (bar && sig == bar + 1) {
-        const unsigned long rgb = wcstoul(cache, nullptr, 16);
-        m_wallAccent[0] = ((rgb >> 16) & 0xFF) / 255.f;
-        m_wallAccent[1] = ((rgb >> 8) & 0xFF) / 255.f;
-        m_wallAccent[2] = (rgb & 0xFF) / 255.f;
-        const bool had = m_hasWallAccent;
-        m_hasWallAccent = true;
-        if (had && m_host) PostMessageW(m_host, WM_APP_ACCENT, 1, static_cast<LPARAM>(rgb));
-        return;
-    }
-    if (!m_host) {  // too early for a worker's reply: try again once the host window exists
-        m_wallSig.clear();
-        return;
-    }
-    m_accentBusy = true;
-    if (m_wallThread.joinable()) m_wallThread.join();
-    m_wallThread = std::thread([host = m_host] {
-        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        float c[3];
-        const bool ok = WallpaperAccent::Compute(c);
-        CoUninitialize();
-        const LPARAM rgb = ok ? (static_cast<LPARAM>(c[0] * 255.f + 0.5f) << 16) |
-                                    (static_cast<LPARAM>(c[1] * 255.f + 0.5f) << 8) | static_cast<LPARAM>(c[2] * 255.f + 0.5f)
-                              : 0;
-        PostMessageW(host, WM_APP_ACCENT, ok ? 1 : 0, rgb);
-    });
-}
-
-void App::UpdateExtraBars() {
-    std::vector<HMONITOR> mons;
-    if (m_replacing && m_settings.barAllMonitors)
-        EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR m, HDC, LPRECT, LPARAM lp) -> BOOL {
-            MONITORINFO mi{sizeof(mi)};
-            if (GetMonitorInfoW(m, &mi) && !(mi.dwFlags & MONITORINFOF_PRIMARY))
-                reinterpret_cast<std::vector<HMONITOR>*>(lp)->push_back(m);
-            return TRUE;
-        }, reinterpret_cast<LPARAM>(&mons));
-    for (auto it = m_extraBars.begin(); it != m_extraBars.end();) {
-        if (std::find(mons.begin(), mons.end(), (*it)->Monitor()) == mons.end()) {
-            (*it)->Show(false);  // gives its reservation back
-            it = m_extraBars.erase(it);
-        } else {
-            ++it;
-        }
-    }
-    for (HMONITOR m : mons) {
-        if (std::any_of(m_extraBars.begin(), m_extraBars.end(), [m](const auto& b) { return b->Monitor() == m; }))
-            continue;
-        auto b = std::make_unique<TopBar>();
-        b->onLauncher = m_bar.onLauncher;
-        b->onControlCenter = m_bar.onControlCenter;
-        b->onWifi = m_bar.onWifi;
-        b->onNotifications = m_bar.onNotifications;
-        b->onContextMenu = m_bar.onContextMenu;
-        b->onScrollVolume = m_bar.onScrollVolume;
-        b->onPulse = m_bar.onPulse;
-        b->onWeather = m_bar.onWeather;
-        b->onSwitchDesktop = m_bar.onSwitchDesktop;
-        b->onTaskView = m_bar.onTaskView;
-        b->panelOpen = m_bar.panelOpen;
-        b->onFullscreenHint = [this] { PostMessageW(m_host, WM_APP_FULLSCREEN, 0, 0); };
-        if (!b->Create(m_instance, m_eff, &m_gpu, nullptr, nullptr, m)) continue;
-        b->SetCaptureExcluded(CaptureHidden());
-        bool muted = false;
-        b->SetVolume(m_volume.Level(&muted), muted);
-        b->SetBattery(m_hasBattery, static_cast<int>(m_battery ? m_battery : 100), m_onAc);
-        ApplyDeskWeather(*b);
-        b->Show(true);
-        m_extraBars.push_back(std::move(b));
-    }
-    UpdateMonitor();
-}
-
-// Screen tools freeze the screen: wait for any panel that opened them to finish closing
-void App::StartTool(int tool) {
-    if (m_tools.Active()) return;
-    m_launcher.Close();
-    m_cc.Close();
-    m_pendingTool = tool;
-    SetTimer(m_host, kTimerTool, 320, nullptr);
-}
-
-// [Focus] Allow: ';'-separated names; a toast shows during Focus if its app name or id contains one.
-static bool FocusAllows(const std::wstring& list, const Toast& t) {
-    size_t start = 0;
-    while (start <= list.size()) {
-        size_t end = list.find(L';', start);
-        if (end == std::wstring::npos) end = list.size();
-        std::wstring name = list.substr(start, end - start);
-        while (!name.empty() && iswspace(name.front())) name.erase(name.begin());
-        while (!name.empty() && iswspace(name.back())) name.pop_back();
-        if (!name.empty()) {
-            for (const std::wstring* hay : {&t.app, &t.aumid}) {
-                std::wstring h = *hay, n = name;
-                for (wchar_t& c : h) c = static_cast<wchar_t>(towlower(c));
-                for (wchar_t& c : n) c = static_cast<wchar_t>(towlower(c));
-                if (h.find(n) != std::wstring::npos) return true;
-            }
-        }
-        start = end + 1;
-    }
-    return false;
-}
-
-bool App::FocusActive() const {
-    return Focus::Available() ? Focus::IsOn() : m_focus;
-}
-
-void App::SyncFocus() {
-    const bool on = FocusActive();
-    m_island.SetFocusTint(on);
-    if (on == m_focusShown) return;
-    m_focusShown = on;
-    if (on) {
-        m_focusHeld = 0;
-        SetTimer(m_host, kTimerFocus, 2000, nullptr);  // Windows can end Focus on its own (its timer, the user)
-        return;
-    }
-    KillTimer(m_host, kTimerFocus);
-    if (m_focusHeld > 0) {
-        IslandActivity a;
-        a.kind = IslandActivity::System;
-        a.title = L"Focus ended";
-        a.sub = std::to_wstring(m_focusHeld) + (m_focusHeld == 1 ? L" notification" : L" notifications") +
-                L" arrived; they're in the notification center";
-        m_island.ShowActivity(a);
-    }
-    m_focusHeld = 0;
-}
-
-void App::SetFocusMode(bool on) {
-    m_focus = on;
-    const bool windows = Focus::Set(on);
-    Log(L"Focus %s%s", on ? L"on" : L"off", windows ? L"" : L" (GlassIsland only: Windows did not take it)");
-    IslandActivity a;
-    a.kind = IslandActivity::System;
-    a.title = on ? L"Focus on" : L"Focus off";
-    a.sub = on ? (m_settings.focusPomodoro ? L"25 minutes; notifications are silenced" : L"Notifications are silenced")
-               : L"Notifications are back";
-    m_island.ShowActivity(a);
-    if (on && m_settings.focusPomodoro) {
-        m_island.StartTimer(25);
-        m_focusTimer = true;
-    } else if (!on) {
-        m_focusTimer = false;
-    }
-    m_focusShown = on;  // this path shows its own message; the summary below only adds the count
-    if (on) {
-        m_focusHeld = 0;
-        SetTimer(m_host, kTimerFocus, 2000, nullptr);
-    } else {
-        KillTimer(m_host, kTimerFocus);
-        if (m_focusHeld > 0) {
-            IslandActivity s;
-            s.kind = IslandActivity::System;
-            s.title = L"Focus off";
-            s.sub = std::to_wstring(m_focusHeld) + (m_focusHeld == 1 ? L" notification" : L" notifications") +
-                    L" waiting in the notification center";
-            m_island.ShowActivity(s);
-        }
-        m_focusHeld = 0;
-    }
-    m_island.SetFocusTint(on);
-}
-
-void App::ApplyDeskWeather(TopBar& b) const {
-    b.SetDesktop(m_desk.index, m_desk.count, m_desk.name);
-    if (m_hasWx && m_settings.weather) b.SetWeather(m_wx.icon, std::to_wstring(m_wx.temp) + L"\u00B0");
-    else b.SetWeather(L"", L"");
-}
-
-void App::UpdateLiveSources() {
-    m_desktops.Start(m_host);  // registry-change driven: no cost while nothing changes
-    if (m_settings.snapToNotch && !Settings::s_safeMode) {
-        m_snap.Start(m_instance);
-        m_snap.SetCaptureExcluded(CaptureHidden());
-    } else {
-        m_snap.Stop();
-    }
-    static int s_units = -1;
-    if (m_settings.weather && s_units != m_settings.weatherUnits && s_units != -1) m_weather.Stop();  // new units: refetch
-    s_units = m_settings.weatherUnits;
-    if (m_settings.weather) {
-        m_weather.Start(m_host, m_settings.weatherUnits);
-    } else {
-        m_weather.Stop();
-        m_nc.SetWeather(nullptr);
-        ForEachBar([&](TopBar& b) { ApplyDeskWeather(b); });
-    }
-    if (m_settings.liveApi) m_liveServer.Start(m_host);
-    else m_liveServer.Stop();
-    if (m_settings.liveDownloads) m_downloads.Start(m_host);
-    else m_downloads.Stop();
-    if (m_settings.liveBluetooth) m_bluetooth.Start(m_host);
-    else m_bluetooth.Stop();
-    if (m_settings.liveCalendar) {
-        CreateDirectoryW((m_settings.path.substr(0, m_settings.path.find_last_of(L'\\')) + L"\\calendars").c_str(), nullptr);
-        m_agenda.Start(m_host, m_settings.calendarIcs);
-    } else {
-        m_agenda.Stop();
-        m_agendaItems.clear();
-        m_nc.SetUpNext({});
-        KillTimer(m_host, kTimerAgenda);
-    }
-}
-
-void App::OnAgenda() {
-    FILETIME ftNow;
-    GetSystemTimeAsFileTime(&ftNow);
-    auto u = [](const FILETIME& f) { return (static_cast<ULONGLONG>(f.dwHighDateTime) << 32) | f.dwLowDateTime; };
-    const ULONGLONG now = u(ftNow), minute = 600000000ull;
-    auto clock = [](const FILETIME& utc) {
-        FILETIME loc;
-        SYSTEMTIME st;
-        FileTimeToLocalFileTime(&utc, &loc);
-        FileTimeToSystemTime(&loc, &st);
-        wchar_t t[32]{};
-        GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, TIME_NOSECONDS, &st, nullptr, t, 32);
-        return std::wstring(t);
-    };
-    // "Up Next": what hasn't ended, today and tomorrow (local days)
-    SYSTEMTIME lt;
-    GetLocalTime(&lt);
-    lt.wHour = lt.wMinute = lt.wSecond = lt.wMilliseconds = 0;
-    FILETIME midLocal, midUtc;
-    SystemTimeToFileTime(&lt, &midLocal);
-    LocalFileTimeToFileTime(&midLocal, &midUtc);
-    const ULONGLONG endOfTomorrow = u(midUtc) + 2 * 864000000000ull;
-    std::vector<NotificationCenter::UpNext> next;
-    bool soon = false;
-    std::wstring nextTitle;  // the island's Smart resting content: the next timed meeting
-    ULONGLONG nextStart = 0;
-    for (const AgendaItem& e : m_agendaItems) {
-        const ULONGLONG s = u(e.start), en = u(e.end) > s ? u(e.end) : s + 1;
-        if (en <= now || s >= endOfTomorrow) continue;
-        NotificationCenter::UpNext n;
-        n.title = e.title;
-        n.now = s <= now;
-        n.when = e.allDay ? (s < u(midUtc) + 864000000000ull ? L"Today" : L"Tomorrow")
-                 : n.now ? L"Now"
-                 : (s >= u(midUtc) + 864000000000ull ? L"Tmrw " : L"") + clock(e.start);
-        if (next.size() < 3) next.push_back(std::move(n));
-        if (e.allDay) continue;
-        if (s > now && (nextStart == 0 || s < nextStart)) {
-            nextStart = s;
-            nextTitle = e.title;
-        }
-        if (s > now && s - now <= 24 * 60 * minute) soon = true;
-        // the reminder: once, about ten minutes before
-        const std::wstring key = e.title + L"|" + std::to_wstring(s);
-        if (s > now && s - now <= 10 * minute + minute / 2 && !m_reminded.count(key)) {
-            m_reminded.insert(key);
-            const int mins = static_cast<int>((s - now + minute / 2) / minute);
-            IslandActivity a;
-            a.kind = IslandActivity::Live;
-            a.id = L"cal:" + key;
-            a.trusted = true;
-            a.title = mins <= 1 ? L"Starting now: " + e.title : L"In " + std::to_wstring(mins) + L" min: " + e.title;
-            a.sub = clock(e.start) + (e.where.empty() ? L"" : L"  \u00b7  " + e.where);
-            a.durationMs = 8000;  // the accent colour: red is kept for warnings
-            m_island.UpdateLive(std::move(a), true);
-        }
-    }
-    const bool any = !next.empty();
-    m_nc.SetUpNext(std::move(next));
-    m_island.SetNextEvent(nextTitle, nextStart);
-    // re-check every 30 s only while something is coming up (else every 10 min with the refresh)
-    if (soon || any) SetTimer(m_host, kTimerAgenda, 30000, nullptr);
-    else KillTimer(m_host, kTimerAgenda);
-}
-
 void App::RunActivityAction(const IslandActivity& a, const std::wstring& action) {
-    std::wstring act = action;
-    if (act.empty()) return;
-    if (act.rfind(L"copy:", 0) == 0) {  // put text on the clipboard ("Copy error log")
-        const std::wstring t = act.substr(5);
-        if (OpenClipboard(m_host)) {
-            EmptyClipboard();
-            if (HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, (t.size() + 1) * sizeof(wchar_t))) {
-                if (void* p = GlobalLock(g)) {
-                    memcpy(p, t.c_str(), (t.size() + 1) * sizeof(wchar_t));
-                    GlobalUnlock(g);
-                    if (!SetClipboardData(CF_UNICODETEXT, g)) GlobalFree(g);
-                } else {
-                    GlobalFree(g);
-                }
-            }
-            CloseClipboard();
-        }
-        return;
-    }
-    if (act.rfind(L"focus:", 0) == 0) {  // bring a window forward: "focus:pid:1234" or "focus:title:part of a title"
-        struct Find {
-            DWORD pid = 0;
-            std::wstring title;
-            HWND found = nullptr;
-        } f;
-        const std::wstring what = act.substr(6);
-        if (what.rfind(L"pid:", 0) == 0) f.pid = static_cast<DWORD>(_wtoi(what.c_str() + 4));
-        else if (what.rfind(L"title:", 0) == 0) f.title = what.substr(6);
-        else return;
-        for (wchar_t& c : f.title) c = static_cast<wchar_t>(towlower(c));
-        if (!f.pid && f.title.empty()) return;
-        EnumWindows([](HWND w, LPARAM lp) -> BOOL {
-            auto* f = reinterpret_cast<Find*>(lp);
-            if (!IsWindowVisible(w) || GetWindow(w, GW_OWNER)) return TRUE;
-            if (f->pid) {
-                DWORD p = 0;
-                GetWindowThreadProcessId(w, &p);
-                if (p != f->pid) return TRUE;
-            } else {
-                wchar_t t[512];
-                GetWindowTextW(w, t, 512);
-                std::wstring s = t;
-                for (wchar_t& c : s) c = static_cast<wchar_t>(towlower(c));
-                if (s.find(f->title) == std::wstring::npos) return TRUE;
-            }
-            f->found = w;
-            return FALSE;
-        }, reinterpret_cast<LPARAM>(&f));
-        if (f.found) {
-            if (IsIconic(f.found)) ShowWindowAsync(f.found, SW_RESTORE);
-            if (!SetForegroundWindow(f.found)) SwitchToThisWindow(f.found, TRUE);
-        }
-        return;
-    }
-    auto exists = [](const std::wstring& p) { return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES; };
-    if (act.rfind(L"reveal:", 0) == 0) {  // show a file in File Explorer (safe from any source)
-        const std::wstring p = act.substr(7);
-        if (!exists(p)) return;
-        ShellExecuteW(nullptr, L"open", L"explorer.exe", (L"/select,\"" + p + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
-        return;
-    }
-    if (act.rfind(L"open:", 0) == 0) {  // GlassIsland's own cards only (a drive root)
-        if (a.trusted && exists(act.substr(5))) ShellExecuteW(nullptr, L"open", act.substr(5).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        return;
-    }
-    if (_wcsnicmp(act.c_str(), L"https://", 8) == 0 || _wcsnicmp(act.c_str(), L"http://", 7) == 0) {
-        ShellExecuteW(nullptr, L"open", act.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        return;
-    }
-    // A path from a script: folders open; documents open; anything that runs code is only shown.
-    if (!exists(act)) return;
-    if (GetFileAttributesW(act.c_str()) & FILE_ATTRIBUTE_DIRECTORY) {
-        ShellExecuteW(nullptr, L"open", act.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        return;
-    }
-    static const wchar_t* risky[] = {L".exe", L".com", L".bat", L".cmd", L".ps1", L".psm1", L".vbs", L".vbe", L".js", L".jse",
-                                     L".wsf", L".wsh", L".msi", L".msp", L".msix", L".appx", L".scr", L".pif", L".lnk", L".url",
-                                     L".hta", L".cpl", L".reg", L".jar", L".inf", L".scf", L".application", L".appref-ms",
-                                     L".dll", L".sys", L".library-ms", L".search-ms", L".settingcontent-ms"};
-    const size_t dot = act.find_last_of(L'.');
-    const std::wstring ext = dot == std::wstring::npos ? L"" : act.substr(dot);
-    for (const wchar_t* r : risky)
-        if (!_wcsicmp(ext.c_str(), r)) {
-            ShellExecuteW(nullptr, L"open", L"explorer.exe", (L"/select,\"" + act + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
-            return;
-        }
-    ShellExecuteW(nullptr, L"open", act.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    ActivityActions::Execute(m_host, a.trusted, action);
 }
 
 void App::ClosePanels() {
@@ -1357,12 +897,12 @@ void App::ReleaseAppBars() {
         IslandActivity a;
         a.kind = IslandActivity::System;
         if (Crash::SafeMode()) {
-            a.title = L"Safe mode";
-            a.sub = L"GlassIsland crashed twice, so hooks and effects are off";
-            a.button = L"Restart";
+            a.title = L10n::Tr(L"Safe mode");
+            a.sub = L10n::Tr(L"GlassIsland crashed twice, so hooks and effects are off");
+            a.button = L10n::Tr(L"Restart");
         } else {
-            a.title = L"GlassIsland restarted";
-            a.sub = L"It recovered from a problem";
+            a.title = L10n::Tr(L"GlassIsland restarted");
+            a.sub = L10n::Tr(L"It recovered from a problem");
         }
         m_island.ShowActivity(a);
     }
@@ -1595,6 +1135,8 @@ LRESULT App::HandleHost(UINT msg, WPARAM wp, LPARAM lp) {
         if (hit(m_island.BackdropTarget())) m_island.OnBackdropUpdated();
         if (hit(m_dock.BackdropTarget())) m_dock.OnBackdropUpdated();
         if (m_bar.IsShown() && hit(m_bar.BackdropTarget())) m_bar.OnBackdropUpdated();
+        for (auto& b : m_extraBars)
+            if (b->IsShown() && hit(b->BackdropTarget())) b->OnBackdropUpdated();
         if (m_launcher.IsShown() && hit(m_launcher.BackdropTarget())) m_launcher.OnBackdropUpdated();
         if (m_cc.IsShown() && hit(m_cc.BackdropTarget())) m_cc.OnBackdropUpdated();
         if (m_nc.IsShown() && hit(m_nc.BackdropTarget())) m_nc.OnBackdropUpdated();
@@ -1634,9 +1176,10 @@ LRESULT App::HandleHost(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_APP_DOCKEDGE:
-        if (m_settings.dockFollowMouse && m_dock.IsCreated() && !m_fsMon)
+        if (m_settings.dockFollowMouse && m_dock.IsCreated() && !m_fsMon) {
             m_dock.MoveToMonitor(reinterpret_cast<HMONITOR>(wp));
             SetTimer(m_host, kTimerMaximized, 120, nullptr);  // re-check that screen for full-screen windows
+        }
         return 0;
     case WM_APP_DISPLAY:
         UpdateExtraBars();

@@ -17,6 +17,7 @@
 // text and each picture in place, so glyphs read correctly while the layout is mirrored.
 namespace L10n {
 void Init(int choice, const std::wstring& code);  // choice: 0 auto (Windows' language), 1 English, 2 Arabic
+void LoadCatalogFromUtf8(const std::string& utf8, const std::wstring& code);  // used by unit tests
 const std::wstring& Code();                         // "en-US", "ar-EG", ...
 bool Rtl();
 bool Active();                                      // a translation table is loaded

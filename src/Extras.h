@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -40,14 +41,14 @@ struct WeatherInfo {
 };
 class WeatherWatch {
 public:
+    struct State;
     ~WeatherWatch() { Stop(); }
     void Start(HWND target, int units);  // units: 0 auto, 1 C, 2 F
     void Stop();
     void Refresh();
 private:
-    // The thread owns its own copies of the handles: on exit it may be left mid-request (detached).
-    static void Run(HWND target, HANDLE stop, HANDLE kick, bool fahrenheit);
-    HANDLE m_stop = nullptr, m_kick = nullptr;
+    static void Run(HWND target, std::shared_ptr<State> state, bool fahrenheit);
+    std::shared_ptr<State> m_state;
     std::thread m_thread;
 };
 std::wstring WeatherIcon(int code, bool day);  // colour emoji
@@ -58,4 +59,5 @@ namespace Focus {
 bool Available();
 bool IsOn();            // any profile other than "off"
 bool Set(bool on);      // true if Windows took it
+bool Allows(const std::wstring& allowList, const std::wstring& app, const std::wstring& aumid);
 }

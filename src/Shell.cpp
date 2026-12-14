@@ -10,6 +10,7 @@
 namespace {
 constexpr wchar_t kKey[] = L"Software\\GlassIsland\\Shell";
 std::atomic<bool> g_hidden{false};
+std::atomic<uint64_t> g_gen{0};
 HWINEVENTHOOK g_hook = nullptr;
 HWND g_notify = nullptr;
 
@@ -74,11 +75,12 @@ bool TaskbarShell::Hide(HWND notify) {
     }
     WriteDword(L"Hidden", 1);
     g_hidden = true;
+    const uint64_t gen = ++g_gen;
     ForEachTaskbar([](HWND h) { ShowWindow(h, SW_HIDE); });
     // Gives its strip back to maximized windows. Queued behind our bars' ABM_SETPOS: while
     // Explorer works on that (~2 s) a direct call here would freeze the UI thread.
-    AppBarAsync::Post([tray] {
-        if (g_hidden) SetAutoHide(tray, true);
+    AppBarAsync::Post([tray, gen] {
+        if (g_hidden && g_gen.load() == gen) SetAutoHide(tray, true);
     });
     if (!g_hook) {
         DWORD pid = 0;
@@ -105,9 +107,17 @@ void TaskbarShell::Restore() {
         UnhookWinEvent(g_hook);
         g_hook = nullptr;
     }
+    const uint64_t gen = ++g_gen;
     const bool wasHidden = g_hidden.exchange(false) || ReadDword(L"Hidden", 0);
     if (!wasHidden) return;
-    if (HWND tray = ExplorerTray()) SetAutoHide(tray, (ReadDword(L"PrevState", 0) & ABS_AUTOHIDE) != 0);
+    const bool wantAutoHide = (ReadDword(L"PrevState", 0) & ABS_AUTOHIDE) != 0;
+    if (HWND tray = ExplorerTray()) {
+        SetAutoHide(tray, wantAutoHide);
+        // Also serialize behind any in-flight AppBarAsync::Post from Hide() so a late Hide() call can never win.
+        AppBarAsync::Post([tray, wantAutoHide, gen] {
+            if (!g_hidden && g_gen.load() == gen) SetAutoHide(tray, wantAutoHide);
+        });
+    }
     ForEachTaskbar([](HWND h) { ShowWindow(h, SW_SHOWNOACTIVATE); });
     WriteDword(L"Hidden", 0);
 }

@@ -297,6 +297,15 @@ void ClipboardHistory::AddPinned(const std::wstring& text) {
     m_entries.insert(m_entries.begin() + static_cast<std::ptrdiff_t>(pins), std::move(e));
 }
 
+void ClipboardHistory::RecordText(const std::wstring& text) {
+    if (text.find_first_not_of(L" \t\r\n") == std::wstring::npos) return;
+    Entry e;
+    e.kind = Entry::Text;
+    e.text = text;
+    e.time = GetTickCount();
+    Push(std::move(e));
+}
+
 std::vector<std::wstring> ClipboardHistory::PinnedTexts() const {
     std::vector<std::wstring> out;
     for (const Entry& e : m_entries)

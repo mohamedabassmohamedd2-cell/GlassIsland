@@ -174,10 +174,9 @@ void Island::DrawExpMedia(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float 
         ctx->FillRoundedRectangle(Theme::Round({{L, y, R, y + 4}, 2, 2}), m_res.solid.Get());
         m_res.solid->SetColor(White(0.9f * a));
         ctx->FillRoundedRectangle(Theme::Round({{L, y, L + (R - L) * m_appVolPct / 100.f, y + 4}, 2, 2}), m_res.solid.Get());
-        wchar_t pct[32];
-        swprintf_s(pct, L"App volume  %d%%", m_appVolPct);
+        const std::wstring pct = L10n::Fmt(L"App volume  %d%%", m_appVolPct);
         m_res.solid->SetColor(White(0.62f * a));
-        L10n::DrawText(ctx, pct, static_cast<UINT32>(wcslen(pct)), m_fmtTimeL.Get(), {L, y + 7, R, y + 22}, m_res.solid.Get());
+        L10n::DrawText(ctx, pct.c_str(), static_cast<UINT32>(pct.size()), m_fmtTimeL.Get(), {L, y + 7, R, y + 22}, m_res.solid.Get());
     } else if (m_media.duration > 0) {
         const double pos = MediaPosition();
         const float frac = static_cast<float>(pos / m_media.duration);

@@ -94,6 +94,7 @@ TopBar::~TopBar() {
     }
     if (m_fgHook) UnhookWinEvent(m_fgHook);
     if (g_bar == this) g_bar = nullptr;
+    if (m_backdrop && m_bdTarget >= 0) m_backdrop->RemoveTarget(m_bdTarget);
     if (m_hwnd) DestroyWindow(m_hwnd);
 }
 
@@ -227,6 +228,7 @@ void TopBar::ApplyVisibility() {
         m_edgeTicks = m_awayTicks = 0;
     }
     const bool visible = m_userShown && (!fs || m_peek);
+    if (m_backdrop && m_bdTarget >= 0) m_backdrop->SetActive(m_bdTarget, visible);
     const bool shown = IsWindowVisible(m_hwnd) != FALSE;
     if (visible) {
         if (!shown) m_slide.SetImmediate(fs ? 0.f : 1.f);  // over a fullscreen app it slides down from above

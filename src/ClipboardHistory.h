@@ -35,6 +35,7 @@ public:
     void Clear();                // forgets everything that is not pinned
     void TogglePin(size_t index);
     void AddPinned(const std::wstring& text);  // a saved pin, at startup
+    void RecordText(const std::wstring& text); // record an unpinned text entry directly
     std::vector<std::wstring> PinnedTexts() const;  // what is worth saving (text pins)
     const std::deque<Entry>& Entries() const { return m_entries; }
 
