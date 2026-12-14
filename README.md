@@ -31,7 +31,8 @@ The installer does not require administrator rights. It installs under `%LOCALAP
 ## Features
 
 ### Island
-- Media controls with album colour, optional lyrics, and a per-app volume readout; scroll over the music card to change only the music app's volume, swipe sideways to change track.
+- Media controls with album colour, optional lyrics, and a per-app volume readout; scroll over the music card to change only the music app's volume, swipe sideways to change track, drag the progress bar to seek, and use the speaker button to switch the audio output.
+- When a timer or live activity holds the pill while music plays, a small **second bubble** beside it shows the other one; click it to open.
 - System activity cards, privacy dots, the file shelf, clipboard history, timers, and live activities with up to two buttons.
 - **While resting show** (Island tab): nothing, clock, battery, CPU dot, or **Smart** (the time, or the next meeting in the hour before it).
 - **Style** (Notch or Floating) and **Look** (Classic, or Fluent: an accent edge and an indicator bar). **Effects: Calm** turns off bounce, stretch, gloss and glow. **Quick looks** (Clean, Fluent, Notch) set these in one click.
@@ -45,11 +46,14 @@ The installer does not require administrator rights. It installs under `%LOCALAP
 - **Start menu style** (Launcher): Orbit (a compact menu with pinned apps, All apps A–Z, and scoped search), Spotlight, Panel, or Launchpad (the full-screen grid).
 - **Search**: apps, settings, files, the web, calculations and conversions, colours, `> command`, `kill <app>`, and `clip` for clipboard history. Press **Tab** on a result for its actions (copy a colour as HEX/RGB/HSL, run as administrator, show in folder, End task, paste as plain text…). **Shift+Enter** on a clip pastes it as plain text.
 
+- **Dock extras**: progress rings on icons (browser downloads on the Downloads stack; live activities that send `"app"`), **folder stacks** (right-click a pinned app → Add to new folder), a **New window** tile in window previews, and a hidden dock that comes back when the pointer rests at the bottom edge.
+- **Hidden tray icons**: the bottom pill's "^" opens a small glass grid of them (Discord, Steam…).
+
 ### Panels and system
-- Control Center (Wi-Fi, Bluetooth, audio output, Focus and more), notification center with calendar and weather.
+- Control Center (Wi-Fi, Bluetooth, audio output, Focus and more), notification center with calendar and weather. Both open on the screen you're on. With notifications to show, the calendar folds into a one-line "Today" strip (click it for the month).
 - **Focus**: notifications are held in the notification center, the island gets an amber edge, and a summary appears when Focus ends. `[Focus] Allow=` in settings.ini (`;`-separated app names) lets chosen apps through.
 - Optional liquid-glass desktop capture, weather, calendar, live activity pipe (see CHANGELOG.md for the JSON fields).
-- Settings window, presets and profiles, first-run setup (Minimalist, Full workspace, Performance), English and Arabic UI, installer, crash recovery, and safe mode.
+- Settings window with **search** (type anywhere, or Ctrl+F), picture choices for the looks and styles, and options that hide when they don't apply (e.g. Refraction without liquid glass); presets and profiles, first-run setup (Minimalist, Full workspace, Performance), English and Arabic UI, installer, crash recovery, and safe mode.
 
 The **Sharp** preset (Settings → Profiles) switches to square corners and 1 px hairline edges instead of soft shadows; it changes only the look, and **Hairline edges** can also be toggled on its own under Island. Existing settings are untouched until you choose it.
 

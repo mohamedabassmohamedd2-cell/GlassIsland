@@ -141,7 +141,8 @@ if(BUILD_TESTING)
     src/ClipboardHistory.cpp
     src/Focus.cpp
     src/L10n.cpp
-    src/Lyrics.cpp)
+    src/Lyrics.cpp
+    src/SettingsFields.cpp)
   target_compile_definitions(GlassIslandUnitTests PRIVATE
     UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00
     GLASSISLAND_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")

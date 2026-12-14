@@ -27,7 +27,8 @@ constexpr wchar_t kClass[] = L"GlassIsland.Settings";
 // layout, DIPs
 constexpr float kW = 920.f, kH = 640.f, kSide = 232.f, kTitleH = 52.f, kTabH = 40.f, kTabTop = 92.f;
 constexpr float kPadX = 36.f, kRowH = 56.f, kPreviewH = 200.f, kCardR = 10.f, kBtnW = 46.f, kBtnH = 34.f;
-constexpr float kContentTop = 84.f;
+constexpr float kContentTop = 84.f, kPictureRowH = 150.f;
+constexpr D2D1_RECT_F kSearchRc{kW - kPadX - 240.f, 42.f, kW - kPadX, 72.f};
 #define kBlue Theme::Accent()  // follows the wallpaper accent
 
 D2D1_COLOR_F Ink(float a) { return Theme::Ink(a); }
@@ -208,9 +209,34 @@ void SettingsWindow::LayoutTab() {
         if (inCard && !m_rows.empty()) m_rows.back().last = true;
         inCard = false;
     };
+    if (!m_query.empty()) {  // search: matching options from every tab, under their tab's name
+        int lastTab = -1;
+        for (int i = 0; i < kFieldCount; ++i) {
+            const Field& f = kFields[i];
+            if (f.kind == Kind::Header || f.kind == Kind::Preview || !Shown(f, *m_settings) || !Matches(f)) continue;
+            if (f.tab != lastTab) {
+                closeCard();
+                y += m_rows.empty() ? 0.f : 18.f;
+                m_rows.push_back({-1 - f.tab, y, 30.f, false, false});  // a tab-name header
+                y += 30.f;
+                lastTab = f.tab;
+            }
+            const float h = f.picture ? kPictureRowH
+                            : f.kind == Kind::Buttons && Options(f.options).size() > 2 ? 108.f
+                            : f.help ? kRowH + 8.f : kRowH;
+            m_rows.push_back({i, y, h, !inCard, false});
+            inCard = true;
+            y += h;
+        }
+        closeCard();
+        m_contentH = y + 28.f;
+        m_scroll.target = std::clamp(m_scroll.target, 0.f, MaxScroll());
+        return;
+    }
     for (int i = 0; i < kFieldCount; ++i) {
         const Field& f = kFields[i];
         if (f.tab != m_tab) continue;
+        if (!Shown(f, *m_settings)) continue;  // doesn't apply with the current choices
         if (f.kind == Kind::Header) {
             closeCard();
             y += m_rows.empty() ? 0.f : 18.f;
@@ -224,7 +250,9 @@ void SettingsWindow::LayoutTab() {
             y += kPreviewH + 6.f;
             continue;
         }
-        const float h = f.kind == Kind::Buttons && Options(f.options).size() > 2 ? 108.f : f.help ? kRowH + 8.f : kRowH;
+        const float h = f.picture ? kPictureRowH
+                        : f.kind == Kind::Buttons && Options(f.options).size() > 2 ? 108.f
+                        : f.help ? kRowH + 8.f : kRowH;
         m_rows.push_back({i, y, h, !inCard, false});
         inCard = true;
         y += h;
@@ -242,8 +270,10 @@ float SettingsWindow::RowTop(const Row& r) const {
 }
 
 D2D1_RECT_F SettingsWindow::ControlRect(const Row& r) const {
+    if (r.field < 0) return {0, 0, 0, 0};
     const Field& f = kFields[r.field];
     const float right = kW - kPadX - 18.f, top = RowTop(r), cy = top + r.h / 2;
+    if (f.picture) return {kSide + kPadX + 18.f, top + 58.f, right, top + r.h - 12.f};  // a row of picture tiles
     switch (f.kind) {
     case Kind::Toggle:
     case Kind::Startup: return {right - 44.f, cy - 11.f, right, cy + 11.f};
@@ -276,9 +306,12 @@ SettingsWindow::Hit SettingsWindow::HitTest(float x, float y) const {
         }
         return {};
     }
+    if (x >= kSearchRc.left && x <= kSearchRc.right && y >= kSearchRc.top && y <= kSearchRc.bottom)
+        return {HitKind::Search, 0};
     if (y < kContentTop - 8.f) return {};
     for (int i = 0; i < static_cast<int>(m_rows.size()); ++i) {
         const Row& r = m_rows[i];
+        if (r.field < 0) continue;  // a search result's tab header
         const Field& f = kFields[r.field];
         if (f.kind == Kind::Header || f.kind == Kind::Preview) continue;
         const float top = RowTop(r);
@@ -291,6 +324,16 @@ SettingsWindow::Hit SettingsWindow::HitTest(float x, float y) const {
 
 void SettingsWindow::SelectTab(int tab) {
     tab = (tab % kTabCount + kTabCount) % kTabCount;
+    if (!m_query.empty()) {  // leaving the search results for a tab
+        m_query.clear();
+        m_searchFocus = false;
+        if (tab == m_tab) {
+            m_scroll.SetImmediate(0.f);
+            LayoutTab();
+            Kick();
+            return;
+        }
+    }
     if (tab == m_tab) return;
     m_tab = tab;
     m_tabY.target = kTabTop + tab * kTabH;
@@ -328,6 +371,10 @@ void SettingsWindow::Click(const Hit& h, float x, float) {
             Kick();
         }
         return;
+    case HitKind::Search:
+        m_searchFocus = true;
+        Kick();
+        return;
     case HitKind::Row: break;
     default: return;
     }
@@ -354,7 +401,7 @@ void SettingsWindow::Click(const Hit& h, float x, float) {
         break;
     case Kind::Choice: {
         const auto opts = Options(f.options);
-        if (Segmented(f)) {
+        if (Segmented(f) || f.picture) {
             if (x < c.left || x > c.right) break;
             const int n = static_cast<int>(opts.size());
             const int sel = std::clamp(static_cast<int>((x - c.left) / ((c.right - c.left) / n)), 0, n - 1);
@@ -557,6 +604,28 @@ void SettingsWindow::Commit(int fi, bool final) {
     }
     if (final && f.section && f.key) IniWrite(f.section, f.key, text, m_settings->path.c_str());
     if (onChanged) onChanged();  // the real bar, dock and panels are the live preview
+    if (final && f.kind != Kind::Slider) LayoutTab();  // options that depend on this one appear / go
+}
+
+bool SettingsWindow::Matches(const Field& f) const {
+    auto has = [&](const wchar_t* s) {
+        if (!s || !*s) return false;
+        std::wstring t = L10n::Tr(s), q = m_query;
+        CharLowerBuffW(t.data(), static_cast<DWORD>(t.size()));
+        CharLowerBuffW(q.data(), static_cast<DWORD>(q.size()));
+        return t.find(q) != std::wstring::npos;
+    };
+    return has(f.label) || has(f.help) || has(f.options);
+}
+
+void SettingsWindow::SetQuery(std::wstring q) {
+    if (q == m_query) return;
+    m_query = std::move(q);
+    m_scroll.SetImmediate(0.f);
+    m_hover = {};
+    m_drag = -1;
+    LayoutTab();
+    Kick();
 }
 
 LRESULT CALLBACK SettingsWindow::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -614,6 +683,10 @@ LRESULT SettingsWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_LBUTTONDOWN:
         m_press = HitTest(dipX(lp), dipY(lp));
+        if (m_press.kind != HitKind::Search && m_searchFocus) {
+            m_searchFocus = false;
+            Kick();
+        }
         if (m_press.kind == HitKind::Row) Click(m_press, dipX(lp), dipY(lp));  // rows act on press (sliders drag)
         Kick();
         return 0;
@@ -636,6 +709,12 @@ LRESULT SettingsWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             const int fi = m_drag;
             m_drag = -1;
             Commit(fi, true);
+        }
+        return 0;
+    case WM_CHAR:  // typing anywhere searches (like Windows Settings)
+        if (m_wizStep < 0 && wp >= 0x20 && wp != 0x7F && GetKeyState(VK_CONTROL) >= 0 && m_query.size() < 40) {
+            m_searchFocus = true;
+            SetQuery(m_query + static_cast<wchar_t>(wp));
         }
         return 0;
     case WM_MOUSEWHEEL:
@@ -663,6 +742,22 @@ LRESULT SettingsWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 return 0;
             }
             break;
+        }
+        if (ctrl && wp == 'F') {
+            m_searchFocus = true;
+            Kick();
+            return 0;
+        }
+        if (m_searchFocus || !m_query.empty()) {
+            if (wp == VK_ESCAPE) {  // first Esc clears the search, the next one closes
+                m_searchFocus = false;
+                SetQuery(L"");
+                return 0;
+            }
+            if (wp == VK_BACK && !m_query.empty()) {
+                SetQuery(ctrl ? std::wstring() : m_query.substr(0, m_query.size() - 1));
+                return 0;
+            }
         }
         switch (wp) {
         case VK_ESCAPE: DestroyWindow(m_hwnd); return 0;
@@ -836,7 +931,35 @@ void SettingsWindow::Render() {
 
     // page
     const float pa = std::clamp(m_page.value, 0.f, 1.f);
-    Text(kTabs[m_tab].name, m_fTitle.Get(), {kSide + kPadX, 18.f, kW - 2 * kBtnW, 66.f}, Ink(0.97f * pa));
+    Text(m_query.empty() ? std::wstring(kTabs[m_tab].name) : std::wstring(L"Search"), m_fTitle.Get(),
+         {kSide + kPadX, 18.f, kSearchRc.left - 12.f, 66.f}, Ink(0.97f * pa));
+    {  // the search box
+        const bool hot = m_hover.kind == HitKind::Search;
+        Fill(kSearchRc, 8.f, Ink((m_searchFocus ? 0.1f : hot ? 0.08f : 0.06f)));
+        Stroke(kSearchRc, 8.f, m_searchFocus ? kBlue : Ink(0.08f), m_searchFocus ? 1.5f : 0.8f);
+        Glyph(0xE721, {kSearchRc.left + 6.f, kSearchRc.top, kSearchRc.left + 30.f, kSearchRc.bottom}, Ink(0.6f), m_fGlyphS.Get());
+        const D2D1_RECT_F tr{kSearchRc.left + 34.f, kSearchRc.top, kSearchRc.right - 8.f, kSearchRc.bottom};
+        if (m_query.empty()) {
+            Text(L"Search settings", m_fSmall.Get(), tr, Ink(0.45f));
+        } else {
+            Text(m_query, m_fBody.Get(), tr, Ink(0.95f));
+        }
+        if (m_searchFocus) {  // caret after the text
+            float cx = tr.left;
+            ComPtr<IDWriteTextLayout> lay;
+            ComPtr<IDWriteFactory> dw;
+            if (!m_query.empty() &&
+                SUCCEEDED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(dw.GetAddressOf()))) &&
+                SUCCEEDED(dw->CreateTextLayout(m_query.c_str(), static_cast<UINT32>(m_query.size()), m_fBody.Get(), 400.f, 30.f, &lay))) {
+                DWRITE_TEXT_METRICS tm{};
+                lay->GetMetrics(&tm);
+                cx += tm.widthIncludingTrailingWhitespace;
+            }
+            Fill({cx + 1.f, kSearchRc.top + 8.f, cx + 2.5f, kSearchRc.bottom - 8.f}, 0, Ink(0.85f));
+        }
+    }
+    if (!m_query.empty() && m_rows.empty())
+        Text(L"No settings match", m_fBody.Get(), {kSide + kPadX + 4.f, kContentTop, kW - kPadX, kContentTop + 40.f}, Ink(0.5f * pa));
     ctx->PushAxisAlignedClip({kSide, kContentTop - 10.f, kW, kH}, D2D1_ANTIALIAS_MODE_ALIASED);
     // cards: one rounded rectangle behind each run of rows
     for (size_t i = 0; i < m_rows.size(); ++i) {
@@ -867,8 +990,12 @@ void SettingsWindow::Render() {
 }
 
 void SettingsWindow::DrawRow(const Row& r, float top, float a) {
-    const Field& f = kFields[r.field];
     const float left = kSide + kPadX, right = kW - kPadX;
+    if (r.field < 0) {  // search results: the tab they're on
+        Text(kTabs[-1 - r.field].name, m_fGroup.Get(), {left + 2.f, top, right, top + r.h}, Ink(0.8f * a));
+        return;
+    }
+    const Field& f = kFields[r.field];
     if (f.kind == Kind::Header) {
         Text(f.label, m_fGroup.Get(), {left + 2.f, top, right, top + r.h}, Ink(0.8f * a));
         return;
@@ -883,7 +1010,7 @@ void SettingsWindow::DrawRow(const Row& r, float top, float a) {
     if (!r.first) Fill({left + 16.f, top, right - 16.f, top + 1.f}, 0, Ink(0.07f * a));
 
     const float tx = left + 18.f;
-    if (f.kind == Kind::Buttons && Options(f.options).size() > 2) {  // label and help above a full-width button row
+    if (f.picture || (f.kind == Kind::Buttons && Options(f.options).size() > 2)) {  // label and help above a full-width row
         Text(f.label, m_fBody.Get(), {tx, top + 10.f, right - 18.f, top + 34.f}, Ink(0.95f * a));
         if (f.help) Text(f.help, m_fSmall.Get(), {tx, top + 34.f, right - 18.f, top + 54.f}, Ink(0.55f * a));
     } else if (f.help) {
@@ -896,6 +1023,23 @@ void SettingsWindow::DrawRow(const Row& r, float top, float a) {
     const D2D1_RECT_F c = ControlRect(r);
     const float cy = (c.top + c.bottom) / 2;
     const Spring& sp = m_anim[r.field];
+    if (f.picture) {  // picture tiles: a sketch of each option with its name under it
+        const auto opts = Options(f.options);
+        const int n = static_cast<int>(opts.size());
+        const float tw = (c.right - c.left) / n;
+        const int hot = hover ? std::clamp(static_cast<int>((static_cast<float>(m_mouse.x) - c.left) / tw), -1, n - 1) : -1;
+        const int sel = f.kind == Kind::Choice ? m_settings->*f.i : -1;
+        for (int k = 0; k < n; ++k) {
+            const D2D1_RECT_F t{c.left + k * tw + (k ? 5.f : 0.f), c.top, c.left + (k + 1) * tw - (k + 1 < n ? 5.f : 0.f), c.bottom};
+            const D2D1_RECT_F pic{t.left + 6.f, t.top + 6.f, t.right - 6.f, t.bottom - 26.f};
+            Fill(t, 9.f, Ink((hot == k ? 0.09f : 0.05f) * a));
+            DrawPicture(f.picture, k, pic, a);
+            if (k == sel) Stroke({t.left + 1.f, t.top + 1.f, t.right - 1.f, t.bottom - 1.f}, 9.f, WithA(kBlue, a), 2.f);
+            else Stroke(t, 9.f, Ink(0.08f * a), 0.8f);
+            Text(opts[k], m_fSeg.Get(), {t.left, t.bottom - 26.f, t.right, t.bottom - 4.f}, Ink((k == sel ? 1.f : 0.8f) * a));
+        }
+        return;
+    }
     switch (f.kind) {
     case Kind::Toggle:
     case Kind::Startup: {
@@ -966,6 +1110,93 @@ void SettingsWindow::DrawRow(const Row& r, float top, float a) {
             Fill(b, 7.f, Ink((pressed ? 0.14f : hot == k ? 0.1f : 0.07f) * a));
             Stroke(b, 7.f, Ink(0.08f * a), 0.8f);
             Text(opts[k], m_fSeg.Get(), b, Ink(0.92f * a));
+        }
+        break;
+    }
+    default: break;
+    }
+}
+
+// Sketches for picture choices: a little screen (top edge, bottom edge) with the option's shape.
+void SettingsWindow::DrawPicture(int id, int opt, const D2D1_RECT_F& r, float a) {
+    const bool light = Theme::g_light;
+    const D2D1_COLOR_F screen = light ? D2D1::ColorF(0.80f, 0.85f, 0.92f, a) : D2D1::ColorF(0.16f, 0.19f, 0.26f, a);
+    const D2D1_COLOR_F glass = light ? D2D1::ColorF(0.98f, 0.98f, 1.f, 0.95f * a) : D2D1::ColorF(0.07f, 0.08f, 0.10f, 0.95f * a);
+    const D2D1_COLOR_F accent = WithA(kBlue, a), dim = Ink(0.35f * a), faint = Ink(0.18f * a);
+    Fill(r, 6.f, screen);
+    const float w = r.right - r.left, h = r.bottom - r.top, cx = (r.left + r.right) / 2;
+    auto dot = [&](float x, float y, float rad, D2D1_COLOR_F c) {
+        m_brush->SetColor(c);
+        m_ctx->FillEllipse({{x, y}, rad, rad}, m_brush.Get());
+    };
+    switch (id) {
+    case 1:    // quick looks: Clean | Fluent | Notch
+    case 3: {  // island style: Notch | Floating
+        const bool notch = (id == 1 && opt == 2) || (id == 3 && opt == 0);
+        if (notch) {
+            Fill({cx - w * 0.2f, r.top, cx + w * 0.2f, r.top + h * 0.2f}, 6.f, D2D1::ColorF(0, 0, 0, a));
+            Fill({cx - w * 0.2f, r.top, cx + w * 0.2f, r.top + 6.f}, 0, D2D1::ColorF(0, 0, 0, a));  // square top: grows from the edge
+        } else {
+            const D2D1_RECT_F pill{cx - w * 0.22f, r.top + 6.f, cx + w * 0.22f, r.top + 6.f + h * 0.18f};
+            Fill(pill, h * 0.09f, glass);
+            if (id == 1 && opt == 1) {  // Fluent: accent edge and an indicator bar
+                Stroke(pill, h * 0.09f, accent, 1.5f);
+                Fill({cx - w * 0.06f, pill.bottom - 3.f, cx + w * 0.06f, pill.bottom - 1.5f}, 1.f, accent);
+            }
+        }
+        dot(cx + w * 0.12f, r.top + (notch ? h * 0.1f : 6.f + h * 0.09f), 1.6f, WithA(D2D1::ColorF(0.2f, 0.84f, 0.35f), a));
+        break;
+    }
+    case 2: {  // launcher: Launchpad | Panel | Spotlight | Orbit
+        if (opt == 0) {  // a full-screen grid of apps
+            Fill(r, 6.f, Ink(0.12f * a));
+            for (int y = 0; y < 3; ++y)
+                for (int x = 0; x < 5; ++x)
+                    Fill({r.left + w * (0.12f + x * 0.16f), r.top + h * (0.18f + y * 0.24f), r.left + w * (0.12f + x * 0.16f) + w * 0.08f,
+                          r.top + h * (0.18f + y * 0.24f) + w * 0.08f}, 2.f, dim);
+        } else if (opt == 1) {  // a centred panel above the taskbar
+            const D2D1_RECT_F p{cx - w * 0.28f, r.top + h * 0.18f, cx + w * 0.28f, r.bottom - h * 0.14f};
+            Fill(p, 5.f, glass);
+            Fill({p.left + 6.f, p.top + 5.f, p.right - 6.f, p.top + 10.f}, 2.5f, faint);
+            for (int y = 0; y < 2; ++y)
+                for (int x = 0; x < 4; ++x)
+                    Fill({p.left + 8.f + x * (p.right - p.left - 16.f) / 4, p.top + 16.f + y * 13.f,
+                          p.left + 16.f + x * (p.right - p.left - 16.f) / 4, p.top + 24.f + y * 13.f}, 2.f, dim);
+        } else if (opt == 2) {  // a search bar, results under it
+            const D2D1_RECT_F bar{cx - w * 0.34f, r.top + h * 0.22f, cx + w * 0.34f, r.top + h * 0.22f + 12.f};
+            Fill(bar, 6.f, glass);
+            dot(bar.left + 8.f, (bar.top + bar.bottom) / 2, 2.f, dim);
+            Fill({bar.left, bar.bottom + 3.f, bar.right, bar.bottom + 24.f}, 5.f, WithA(glass, 0.8f * a));
+            Fill({bar.left + 6.f, bar.bottom + 8.f, bar.left + w * 0.4f, bar.bottom + 11.f}, 1.5f, accent);
+            Fill({bar.left + 6.f, bar.bottom + 16.f, bar.left + w * 0.3f, bar.bottom + 19.f}, 1.5f, faint);
+        } else {  // Orbit: a small card above the Start button, apps in a ring
+            Fill({r.left, r.bottom - 8.f, r.right, r.bottom}, 0, WithA(glass, 0.7f * a));
+            dot(cx - w * 0.32f, r.bottom - 4.f, 2.2f, accent);
+            const D2D1_RECT_F card{cx - w * 0.42f, r.top + h * 0.12f, cx - w * 0.02f, r.bottom - 12.f};
+            Fill(card, 6.f, glass);
+            const float ox = (card.left + card.right) / 2, oy = (card.top + card.bottom) / 2, rr = std::min(card.right - card.left, card.bottom - card.top) * 0.32f;
+            for (int i = 0; i < 8; ++i) {
+                const float ang = 6.2831853f * i / 8;
+                dot(ox + rr * std::sin(ang), oy - rr * std::cos(ang), 2.2f, dim);
+            }
+            dot(ox, oy, 3.f, accent);
+        }
+        break;
+    }
+    case 4: {  // dock look: Classic | Fluent
+        const D2D1_RECT_F dock{cx - w * 0.4f, r.bottom - h * 0.34f, cx + w * 0.4f, r.bottom - 6.f};
+        Fill(dock, 6.f, glass);
+        const int n = 6;
+        const float slot = (dock.right - dock.left - 8.f) / n, base = slot * 0.62f;
+        for (int i = 0; i < n; ++i) {
+            const float mx = dock.left + 4.f + slot * (i + 0.5f);
+            float s = base;
+            if (opt == 0) s *= i == 2 ? 1.5f : (i == 1 || i == 3) ? 1.2f : 1.f;  // magnified under the pointer
+            const float bottom = dock.bottom - 5.f;
+            if (opt == 1 && i == 2) Fill({mx - slot * 0.46f, dock.top + 2.f, mx + slot * 0.46f, dock.bottom - 2.f}, 4.f, Ink(0.12f * a));
+            Fill({mx - s / 2, bottom - s, mx + s / 2, bottom}, 2.5f, i == 2 ? accent : dim);
+            if (opt == 1 && i == 2) Fill({mx - 3.f, dock.bottom - 3.f, mx + 3.f, dock.bottom - 1.5f}, 1.f, accent);
+            if (opt == 0 && i == 4) dot(mx, dock.bottom - 2.5f, 1.2f, Ink(0.7f * a));
         }
         break;
     }

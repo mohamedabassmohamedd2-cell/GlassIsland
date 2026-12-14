@@ -14,6 +14,7 @@
 #include "Extras.h"
 #include "L10n.h"
 #include "Lyrics.h"
+#include "SettingsFields.h"
 
 #include <atomic>
 #include <chrono>
@@ -112,6 +113,30 @@ void TestSettingsIni() {
     Check(split.dockSearch, "dock Search button on by default");
     Check(split.islandMonitor == 0 && split.focusAllow.empty(), "island on the main display, no Focus allow-list by default");
     Check(split.islandIdle == 0, "island rests empty by default (Smart is opt-in)");
+    {  // Settings rows that only apply with other choices
+        auto field = [](const wchar_t* label, int tab) -> const SettingsCatalog::Field* {
+            for (int i = 0; i < SettingsCatalog::kFieldCount; ++i)
+                if (SettingsCatalog::kFields[i].tab == tab && SettingsCatalog::kFields[i].label &&
+                    std::wstring(SettingsCatalog::kFields[i].label) == label)
+                    return &SettingsCatalog::kFields[i];
+            return nullptr;
+        };
+        const auto* refraction = field(L"Refraction", 0);
+        const auto* magnify = field(L"Magnification", 3);
+        const auto* grid = field(L"Launchpad grid", 4);
+        Settings v;
+        v.liquid = false;
+        Check(refraction && refraction->shown && !refraction->shown(v), "Refraction hidden without liquid glass");
+        v.liquid = true;
+        Check(refraction && refraction->shown(v), "Refraction shown with liquid glass");
+        v.dockStyle = 1;
+        Check(magnify && magnify->shown && !magnify->shown(v), "Magnification hidden for the Fluent dock");
+        v.launcherStyle = 3;
+        Check(grid && grid->shown && !grid->shown(v), "Launchpad grid hidden for Orbit");
+        int pictures = 0;
+        for (int i = 0; i < SettingsCatalog::kFieldCount; ++i) pictures += SettingsCatalog::kFields[i].picture > 0;
+        Check(pictures == 4, "four choices drawn as pictures");
+    }
     WritePrivateProfileStringW(L"Dock", L"Style", L"5", file);
     Settings fluentDock;
     Check(fluentDock.LoadFromFile(file) && fluentDock.dockStyle == 1, "dock style loads and clamps to Fluent");

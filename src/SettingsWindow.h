@@ -9,6 +9,7 @@
 #include <vector>
 #include "Renderer.h"
 #include "Settings.h"
+#include "SettingsFields.h"
 #include "Spring.h"
 
 class Gpu;
@@ -40,7 +41,7 @@ private:
         float y, h;
         bool first, last;  // first / last row of its card
     };
-    enum class HitKind { None, Tab, Row, Close, Minimize, Link, Button, WizCard, WizNext, WizBack, WizSkip };
+    enum class HitKind { None, Tab, Row, Close, Minimize, Link, Button, WizCard, WizNext, WizBack, WizSkip, Search };
     struct Hit {
         HitKind kind = HitKind::None;
         int index = -1;
@@ -82,6 +83,15 @@ private:
     void Glyph(wchar_t g, const D2D1_RECT_F& r, D2D1_COLOR_F c, IDWriteTextFormat* f = nullptr);
     void DrawRow(const Row& r, float top, float alpha);
     void DrawPreview(const D2D1_RECT_F& r, float alpha);
+    // a choice shown as pictures: a tiny sketch of option `opt` of picture set `id`
+    void DrawPicture(int id, int opt, const D2D1_RECT_F& r, float alpha);
+    static bool Shown(const SettingsCatalog::Field& f, const Settings& s) { return !f.shown || f.shown(s); }
+    bool Matches(const SettingsCatalog::Field& f) const;  // the search box's text is in its label or help
+    void SetQuery(std::wstring q);
+
+    // search: type anywhere (or Ctrl+F) to filter every tab's options by name
+    std::wstring m_query;
+    bool m_searchFocus = false;
 
     HWND m_hwnd = nullptr;
     HINSTANCE m_instance = nullptr;

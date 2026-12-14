@@ -20,6 +20,9 @@ struct Field {
     const wchar_t* options = nullptr;
     const wchar_t* help = nullptr;
     int action = 0;
+    // shown only when this says so (e.g. Refraction only with liquid glass); null = always
+    bool (*shown)(const Settings&) = nullptr;
+    int picture = 0;  // > 0: the options are drawn as small preview pictures (see SettingsWindow::DrawPicture)
 };
 struct Tab { const wchar_t* name; wchar_t glyph; };
 inline constexpr int kTabCount = 7;

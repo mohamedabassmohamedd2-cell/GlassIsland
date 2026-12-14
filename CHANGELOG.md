@@ -5,6 +5,7 @@ A Dynamic Island and liquid-glass taskbar for Windows 11, written in native C++
 engine, and it draws 0 frames when nothing moves.
 
 ## Unreleased
+- **Settings**: a search box (type anywhere, or Ctrl+F; Esc clears it) finds options on every tab by name or description. Quick looks, Island style, Launcher style and Dock look are picked from small preview pictures. Options that don't apply are hidden (Refraction without liquid glass, opacity with it, Notch look for the floating island, Magnification for the Fluent dock, Launchpad grid and icon scale for the other launcher styles, dock options while the dock is off).
 - **Music card**: drag the progress bar to jump in the track (it thickens and shows a knob under the pointer; only when the app allows seeking). A speaker button at the top right lists your audio outputs; pick one to switch.
 - **Second bubble**: when a timer or live activity holds the resting pill while music plays (or a timer and an activity run together), a small round bubble beside the pill shows the other one: the album art, or the activity's ring. Click it to open that.
 - **Hidden tray icons** (bottom pill's "^"): a small glass grid of the icons (Discord, Steam...) instead of a text list; the name shows above while you point at one. Left-click and right-click go to the app as on Windows' own tray. Right-clicking "^" still gives the text list.
