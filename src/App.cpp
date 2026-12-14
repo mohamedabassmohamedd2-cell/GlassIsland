@@ -1186,9 +1186,7 @@ void App::OnAgenda() {
             a.trusted = true;
             a.title = mins <= 1 ? L"Starting now: " + e.title : L"In " + std::to_wstring(mins) + L" min: " + e.title;
             a.sub = clock(e.start) + (e.where.empty() ? L"" : L"  \u00b7  " + e.where);
-            a.accent = 0xFF453A;
-            a.hasAccent = true;
-            a.durationMs = 8000;
+            a.durationMs = 8000;  // the accent colour: red is kept for warnings
             m_island.UpdateLive(std::move(a), true);
         }
     }

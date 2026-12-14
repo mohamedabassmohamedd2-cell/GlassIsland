@@ -13,6 +13,10 @@ engine, and it draws 0 frames when nothing moves.
 - **Dock → Search button** (`[Dock] Search`, on by default): turn off to drop the Search icon next to Start
 - Control Center: Wi-Fi, Bluetooth and the other toggles fade between off and on (switch knobs slide) instead of snapping; presses no longer wobble; the hover box no longer stretches between items; labels are a size smaller; it opens with a quicker, calmer morph and reads audio devices, mic and power mode after its first frame
 - Smoother at high refresh rates: a window the compositor isn't ready for skips that frame instead of blocking every other window. Now covers the island, dock, tray pill, panels and dock popups (the island alone logged thousands of 7–16 ms blocks, the source of on-and-off lag)
+- Island: several live activities at once show as dots beside the ring instead of "+2"; scroll over them to step through, click to open the one shown
+- Island colours: a live activity without its own colour uses your accent; meeting reminders are no longer red (red is kept for warnings such as low battery and runaway apps)
+- Island cards: titles are a step bolder and larger than the line beneath them
+- Music card: the music app's own volume shows at the top right (read a moment after the card opens, so the open stays smooth)
 - Island → While resting show → **Smart**: the time, or in the hour before a meeting its name and a countdown ("Standup · 12m", amber in the last 10 minutes); music still takes over while it plays
 - Island: a more deliberate open. Growing taller, the width leads, the height follows a beat later, and the new content fades in once there is room, instead of everything scaling at once
 - Island, Fluent look: the extra rim light is gone; the accent outline and indicator bar define the edge

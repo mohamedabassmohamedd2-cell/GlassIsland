@@ -224,9 +224,10 @@ bool Island::Create(HINSTANCE instance, const Settings& settings, Gpu* gpu, Back
     makeFormat(ui, 46.f, DWRITE_FONT_WEIGHT_LIGHT, lead, near_, false, m_fmtBig);
     makeFormat(ui, 14.f, DWRITE_FONT_WEIGHT_NORMAL, lead, near_, false, m_fmtDate);
     makeFormat(ui, 12.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, lead, vmid, false, m_fmtSmall);
-    makeFormat(ui, 17.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, lead, near_, true, m_fmtTitle);
-    makeFormat(ui, 14.f, DWRITE_FONT_WEIGHT_NORMAL, lead, near_, true, m_fmtArtist);
-    makeFormat(ui, 13.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, lead, near_, true, m_fmtPeekTitle);
+    // titles a step bolder and larger than the line under them, so a card reads at a glance
+    makeFormat(ui, 17.5f, DWRITE_FONT_WEIGHT_BOLD, lead, near_, true, m_fmtTitle);
+    makeFormat(ui, 13.5f, DWRITE_FONT_WEIGHT_NORMAL, lead, near_, true, m_fmtArtist);
+    makeFormat(ui, 13.5f, DWRITE_FONT_WEIGHT_BOLD, lead, near_, true, m_fmtPeekTitle);
     makeFormat(ui, 12.f, DWRITE_FONT_WEIGHT_NORMAL, lead, near_, true, m_fmtPeekArtist);
     makeFormat(ui, 11.f, DWRITE_FONT_WEIGHT_NORMAL, lead, vmid, false, m_fmtTimeL);
     makeFormat(ui, 11.f, DWRITE_FONT_WEIGHT_NORMAL, trail, vmid, false, m_fmtTimeR);
@@ -383,6 +384,10 @@ Island::View Island::ActiveView() const {
 
 void Island::UpdateTargets() {
     const View v = ActiveView();
+    if (v == kExpMedia && m_view != kExpMedia && !m_media.source.empty()) {
+        m_cardVolPct = -1;
+        SetTimer(m_hwnd, kTimerAppVolRead, 260, nullptr);
+    }
     m_view = v;
     ScheduleLyric();  // lines only tick while a media view is showing
     Shape s = ShapeOf(v);
@@ -1199,7 +1204,7 @@ LRESULT Island::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         // Open on press, not release: the spring starts ~100 ms sooner, which is what makes a
         // click feel instant. (Only a plain click on a closed island; buttons still act on release.)
         if (m_view == kIdleLive && !m_lives.empty()) {  // a resting live activity: its card
-            ShowActivity(m_lives.back().act);
+            ShowActivity(LiveShown());
             return 0;
         }
         if (m_state != IslandState::Expanded && m_view != kActivity && m_view != kOsd && m_pressShelf < 0 &&
@@ -1233,11 +1238,20 @@ LRESULT Island::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             Kick();
             return 0;
         }
+        if (m_view == kIdleLive && m_lives.size() > 1) {  // ... over stacked activities: step through them
+            const int n = static_cast<int>(m_lives.size());
+            int cur = m_liveSel < 0 || m_liveSel >= n ? n - 1 : m_liveSel;
+            cur = (cur + (GET_WHEEL_DELTA_WPARAM(wp) < 0 ? 1 : n - 1)) % n;
+            m_liveSel = cur == n - 1 ? -1 : cur;
+            Kick();
+            return 0;
+        }
         if (m_view == kExpMedia && !m_media.source.empty()) {  // ... over the music card: just the music app
             float level = 0.f;
             const float delta = GET_WHEEL_DELTA_WPARAM(wp) / static_cast<float>(WHEEL_DELTA) * 0.05f;
             if (AudioMixer::NudgeSource(m_media.source, delta, level)) {
                 m_appVolPct = static_cast<int>(std::lround(level * 100.f));
+                m_cardVolPct = m_appVolPct;
                 SetTimer(m_hwnd, kTimerAppVol, 1500, nullptr);
                 Kick();
                 return 0;
@@ -1445,6 +1459,15 @@ LRESULT Island::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_TIMER:
         switch (wp) {
+        case kTimerAppVolRead: {  // the card has opened: now read the music app's volume (off the opening frames)
+            KillTimer(m_hwnd, kTimerAppVolRead);
+            float level = 0.f;
+            if (m_view == kExpMedia && AudioMixer::SourceVolume(m_media.source, level)) {
+                m_cardVolPct = static_cast<int>(std::lround(level * 100.f));
+                Kick();
+            }
+            return 0;
+        }
         case kTimerAppVol:
             KillTimer(m_hwnd, kTimerAppVol);
             m_appVolPct = -1;

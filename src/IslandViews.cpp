@@ -160,6 +160,14 @@ void Island::DrawExpMedia(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float 
                       {L + 88, T + 57, R, T + 78}, m_res.solid.Get());
     }
 
+    if (m_cardVolPct >= 0) {  // the music app's own volume, top right ("scroll here to change it")
+        wchar_t v[16];
+        swprintf_s(v, L"%d%%", m_cardVolPct);
+        const wchar_t glyph = m_cardVolPct == 0 ? 0xE74F : m_cardVolPct < 34 ? 0xE993 : m_cardVolPct < 67 ? 0xE994 : 0xE995;
+        DrawGlyph(ctx, glyph, m_fmtIconSmall.Get(), {R - 50.f, T + 4.f, R - 36.f, T + 18.f}, White(0.5f * a));
+        m_res.solid->SetColor(White(0.5f * a));
+        L10n::DrawText(ctx, v, static_cast<UINT32>(wcslen(v)), m_fmtTimeR.Get(), {R - 36.f, T + 4.f, R, T + 18.f}, m_res.solid.Get());
+    }
     if (m_appVolPct >= 0) {  // the music app's own volume, while the wheel moves it
         const float y = T + 106;
         m_res.solid->SetColor(White(0.16f * a));

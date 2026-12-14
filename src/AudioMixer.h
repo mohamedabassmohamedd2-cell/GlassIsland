@@ -35,6 +35,8 @@ public:
     static bool NudgeSource(const std::wstring& aumid, float delta, float& volume);
     // Pure matching rule behind NudgeSource (unit-tested): does a process at `exePath` belong to `aumid`?
     static bool SourceMatches(const std::wstring& aumid, const std::wstring& exePath);
+    // the volume of the first live session of that app (0..1; muted reads 0)
+    static bool SourceVolume(const std::wstring& aumid, float& volume);
 
 private:
     static bool Nudge(const std::function<bool(const std::wstring&)>& matches, float delta, float& volume);

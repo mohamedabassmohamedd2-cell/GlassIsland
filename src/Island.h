@@ -121,7 +121,7 @@ public:
 
 private:
     enum : UINT_PTR { kTimerCollapse = 1, kTimerClock, kTimerOsd, kTimerProgress, kTimerTrim, kTimerMeter, kTimerActivity,
-                      kTimerCountdown, kTimerHoverIntent, kTimerLiveGc, kTimerClipCaret, kTimerLyric, kTimerQuiet, kTimerAppVol };
+                      kTimerCountdown, kTimerHoverIntent, kTimerLiveGc, kTimerClipCaret, kTimerLyric, kTimerQuiet, kTimerAppVol, kTimerAppVolRead };
     enum View { kNone, kIdleMedia, kPeekClock, kPeekMedia, kExpClock, kExpMedia, kOsd, kShelf, kActivity, kClips, kTimer, kIdleTimer, kIdleLive, kViewCount };
     struct ShelfItem {
         std::wstring path, name;
@@ -270,6 +270,11 @@ private:
         ULONGLONG updated = 0;
     };
     std::vector<LiveItem> m_lives;  // ongoing live activities, newest last
+    int m_liveSel = -1;             // which one the resting ring shows (-1: the newest); the wheel steps through them
+    const IslandActivity& LiveShown() const {
+        const int n = static_cast<int>(m_lives.size());
+        return m_lives[static_cast<size_t>(m_liveSel < 0 || m_liveSel >= n ? n - 1 : m_liveSel)].act;
+    }
     ComPtr<ID2D1Bitmap1> m_activityBmp;
     int m_battery = 100;
     bool m_charging = false;
@@ -279,6 +284,7 @@ private:
 
     MediaInfo m_media;
     int m_appVolPct = -1;
+    int m_cardVolPct = -1;  // the music app's own volume, read shortly after the card opens (-1 unknown)
     bool m_focusTint = false;  // Focus is on: an amber edge
     std::wstring m_nextTitle;
     ULONGLONG m_nextStart = 0;  // FILETIME (UTC, 100 ns)

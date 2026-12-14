@@ -1,10 +1,14 @@
 #include "Island.h"
 #include "L10n.h"
+#include "Theme.h"
 #include <algorithm>
 #include <cmath>
 #include <wrl/client.h>
 
 using Microsoft::WRL::ComPtr;
+namespace {
+D2D1_COLOR_F White(float a) { return D2D1::ColorF(1.f, 1.f, 1.f, a); }
+}  // namespace
 // ------------------------------------------------------------------ live activities
 
 void Island::DrawRing(ID2D1DeviceContext* ctx, float cx, float cy, float r, float progress, UINT tick, D2D1_COLOR_F c, float a) {
@@ -38,17 +42,30 @@ void Island::DrawRing(ID2D1DeviceContext* ctx, float cx, float cy, float r, floa
 
 void Island::DrawIdleLive(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float a) {
     if (m_lives.empty()) return;
-    const IslandActivity& l = m_lives.back().act;
+    const IslandActivity& l = LiveShown();
     const float cy = (rc.top + rc.bottom) / 2, h = rc.bottom - rc.top;
     const float r = std::clamp(h * 0.3f, 5.f, 8.f), cx = rc.left + 10.f + r;
-    const UINT32 c = l.hasAccent ? l.accent : 0x0A84FF;
-    const D2D1_COLOR_F col = D2D1::ColorF(((c >> 16) & 0xFF) / 255.f, ((c >> 8) & 0xFF) / 255.f, (c & 0xFF) / 255.f);
+    // its own colour if it has one, else the accent (red stays for warnings)
+    const D2D1_COLOR_F col = l.hasAccent
+                                 ? D2D1::ColorF(((l.accent >> 16) & 0xFF) / 255.f, ((l.accent >> 8) & 0xFF) / 255.f, (l.accent & 0xFF) / 255.f)
+                                 : D2D1::ColorF(Theme::g_accent[0], Theme::g_accent[1], Theme::g_accent[2]);
     DrawRing(ctx, cx, cy, r, l.progress, l.tick, col, a);
     std::wstring txt = l.compact;
     if (txt.empty() && l.progress >= 0.f) txt = std::to_wstring(static_cast<int>(l.progress * 100.f + 0.5f)) + L"%";
-    if (m_lives.size() > 1) txt = L"+" + std::to_wstring(m_lives.size() - 1) + L"  " + txt;
+    float textR = rc.right - 14.f;
+    if (m_lives.size() > 1) {  // one dot per activity; the shown one is bright. Scroll to step through them.
+        const int n = static_cast<int>(std::min<size_t>(m_lives.size(), 5));
+        const int shown = m_liveSel < 0 || m_liveSel >= static_cast<int>(m_lives.size()) ? static_cast<int>(m_lives.size()) - 1 : m_liveSel;
+        const float dx = 7.f, x0 = rc.right - 12.f - (n - 1) * dx;
+        for (int i = 0; i < n; ++i) {
+            const bool on = i == std::min(shown, n - 1);
+            m_res.solid->SetColor(on ? D2D1::ColorF(col.r, col.g, col.b, a) : White(0.3f * a));
+            ctx->FillEllipse({{x0 + i * dx, cy}, on ? 2.4f : 1.8f, on ? 2.4f : 1.8f}, m_res.solid.Get());
+        }
+        textR = x0 - 10.f;
+    }
     m_res.solid->SetColor(D2D1::ColorF(col.r, col.g, col.b, a));
-    L10n::DrawText(ctx, txt.c_str(), static_cast<UINT32>(txt.size()), m_fmtLabelR.Get(), {rc.left + 30.f, rc.top, rc.right - 14, rc.bottom},
+    L10n::DrawText(ctx, txt.c_str(), static_cast<UINT32>(txt.size()), m_fmtLabelR.Get(), {rc.left + 30.f, rc.top, textR, rc.bottom},
                   m_res.solid.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 

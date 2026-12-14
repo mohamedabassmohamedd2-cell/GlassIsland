@@ -95,6 +95,10 @@ bool AudioMixer::SourceMatches(const std::wstring& aumid, const std::wstring& ex
     return false;
 }
 
+bool AudioMixer::SourceVolume(const std::wstring& aumid, float& volume) {
+    return !aumid.empty() && Nudge([&](const std::wstring& exe) { return SourceMatches(aumid, exe); }, 0.f, volume);
+}
+
 bool AudioMixer::NudgeSource(const std::wstring& aumid, float delta, float& volume) {
     return Nudge([&](const std::wstring& exe) { return SourceMatches(aumid, exe); }, delta, volume);
 }
@@ -148,14 +152,15 @@ bool AudioMixer::Nudge(const std::function<bool(const std::wstring&)>& matches, 
             vol->GetMasterVolume(&cur);
             BOOL muted = FALSE;
             vol->GetMute(&muted);
-            if (muted && delta > 0.f) cur = 0.f;
+            if (muted && (delta > 0.f || delta == 0.f)) cur = 0.f;  // a read (delta 0) reports muted as 0
             level = std::clamp(cur + delta, 0.f, 1.f);
             level = std::round(level * 100.f) / 100.f;
             haveLevel = true;
         }
+        found = true;
+        if (delta == 0.f) break;  // just reading
         vol->SetMasterVolume(level, nullptr);
         if (delta > 0.f) vol->SetMute(FALSE, nullptr);
-        found = true;
     }
     if (found) volume = level;
     return found;
