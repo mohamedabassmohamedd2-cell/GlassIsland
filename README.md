@@ -30,10 +30,26 @@ The installer does not require administrator rights. It installs under `%LOCALAP
 
 ## Features
 
-- Notch with media controls, system activity cards, privacy indicators, shelf, clipboard history, and optional lyrics.
-- Glass dock, launcher/search, optional taskbar replacement top bar, quick settings, and notification center.
-- Optional liquid-glass desktop capture, weather, calendar, focus tools, and live activity pipe.
-- Settings window, presets, English and Arabic UI, installer, crash recovery, and safe mode.
+### Island
+- Media controls with album colour, optional lyrics, and a per-app volume readout; scroll over the music card to change only the music app's volume, swipe sideways to change track.
+- System activity cards, privacy dots, the file shelf, clipboard history, timers, and live activities with up to two buttons.
+- **While resting show** (Island tab): nothing, clock, battery, CPU dot, or **Smart** (the time, or the next meeting in the hour before it).
+- **Look**: Notch, Clean or Fluent (a floating pill with an accent edge and an indicator bar). **Effects: Calm** turns off bounce, stretch, gloss and glow. **Quick looks** switch between them in one click.
+- **Display**: the main display or the 1st/2nd/3rd display from the left.
+- Over a maximized window the pill shrinks to a quarter of its size; in a full-screen game or video it steps aside.
+
+### Taskbar, dock and Start
+- **Dock** with a Fluent look (hover tiles, app indicators) or the classic magnifying look. Scroll over an app icon to change that app's volume; middle-click a window preview to close it. **Search button** can be hidden.
+- **Taskbar replacement** (Shell tab) with a tray pill (Wi-Fi, volume, battery, clock) that can sit at the bottom right beside the dock. Ctrl+Shift+Win+T always brings Windows' taskbar back.
+- **Taskbar buttons open GlassIsland** (Shortcuts tab): Windows' Start, quick settings and clock buttons open GlassIsland's own panels.
+- **Start menu styles**: Orbit (a compact menu with pinned apps, All apps A–Z, and scoped search), Spotlight, or the full grid.
+- **Search**: apps, settings, files, the web, calculations and conversions, colours, `> command`, `kill <app>`, and `clip` for clipboard history. Press **Tab** on a result for its actions (copy a colour as HEX/RGB/HSL, run as administrator, show in folder, End task, paste as plain text…). **Shift+Enter** on a clip pastes it as plain text.
+
+### Panels and system
+- Control Center (Wi-Fi, Bluetooth, audio output, Focus and more), notification center with calendar and weather.
+- **Focus**: notifications are held in the notification center, the island gets an amber edge, and a summary appears when Focus ends. `[Focus] Allow=` in settings.ini (`;`-separated app names) lets chosen apps through.
+- Optional liquid-glass desktop capture, weather, calendar, live activity pipe (see CHANGELOG.md for the JSON fields).
+- Settings window, presets and profiles, first-run setup (Minimalist, Full workspace, Performance), English and Arabic UI, installer, crash recovery, and safe mode.
 
 The **Sharp** preset (Settings → Profiles) switches to square corners and 1 px hairline edges instead of soft shadows; it changes only the look, and **Hairline edges** can also be toggled on its own under Island. Existing settings are untouched until you choose it.
 
