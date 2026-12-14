@@ -697,6 +697,11 @@ void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
     if (al <= 0.01f) return;
     const OrbitGeo g = MakeOrbitGeo(area.left, area.bottom);
     const auto hovered = [&](Part part, int index) { return m_hoverPart == part && m_hoverIndex == index; };
+    const auto squash = [&](const D2D1_RECT_F& rc, Part part, int index) {  // the haptic press, about the centre
+        const float k = TapScale(part, index);
+        const float dx = (rc.right - rc.left) * (1.f - k) / 2.f, dy = (rc.bottom - rc.top) * (1.f - k) / 2.f;
+        return D2D1_RECT_F{rc.left + dx, rc.top + dy, rc.right - dx, rc.bottom - dy};
+    };
     const auto card = [&](const D2D1_RECT_F& rc, float r, float fill, float rim) {
         m_solid->SetColor(White(fill * al));
         m_ctx->FillRoundedRectangle(Theme::Round({rc, r, r}), m_solid.Get());
@@ -737,18 +742,19 @@ void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
         if (h.part == Part::Power) glyph = kGlyphPower;
         else if (h.part == Part::PowerAct) glyph = h.index == 1 ? 0xE708 : 0xE72E;  // Sleep (moon), Lock
         else if (h.part == Part::SettingsBtn) glyph = kGlyphSettings;
+        const D2D1_RECT_F hr = squash(h.rc, h.part, h.index);
         if (glyph) {
             if (hovered(h.part, h.index)) {
                 m_solid->SetColor(White(0.10f * al));
-                m_ctx->FillRoundedRectangle(Theme::Round({h.rc, 10.f, 10.f}), m_solid.Get());
+                m_ctx->FillRoundedRectangle(Theme::Round({hr, 10.f, 10.f}), m_solid.Get());
             }
-            DrawGlyph(glyph, m_fmtGlyph.Get(), h.rc, 0.9f * al);
+            DrawGlyph(glyph, m_fmtGlyph.Get(), hr, 0.9f * al);
         } else if ((h.part == Part::Chip && h.index == 0) || h.part == Part::BackBtn) {
             if (hovered(h.part, h.index)) {
                 m_solid->SetColor(White(0.08f * al));
-                m_ctx->FillRoundedRectangle(Theme::Round({h.rc, 10.f, 10.f}), m_solid.Get());
+                m_ctx->FillRoundedRectangle(Theme::Round({hr, 10.f, 10.f}), m_solid.Get());
             }
-            DrawText(h.part == Part::BackBtn ? L"\u2039  Back" : L"Show all apps  \u203A", m_fmtLabel.Get(), h.rc, 0.8f * al);
+            DrawText(h.part == Part::BackBtn ? L"\u2039  Back" : L"Show all apps  \u203A", m_fmtLabel.Get(), hr, 0.8f * al);
         }
     }
 
@@ -782,7 +788,7 @@ void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
             const float y = gy + c.y;
             if (y + kOrbitAllCellH < listT || y > listB) continue;
             const AppEntry& app = m_apps[c.app];
-            const D2D1_RECT_F cell{gx + c.x + 2.f, y + 2.f, gx + c.x + cellW - 2.f, y + kOrbitAllCellH - 2.f};
+            const D2D1_RECT_F cell = squash({gx + c.x + 2.f, y + 2.f, gx + c.x + cellW - 2.f, y + kOrbitAllCellH - 2.f}, Part::AllApp, c.app);
             if (hovered(Part::AllApp, c.app)) card(cell, 10.f, 0.09f, 0.08f);
             const float cx = (cell.left + cell.right) / 2.f;
             DrawIcon(L"app:" + app.id, {cx - 14.f, cell.top + 6.f, cx + 14.f, cell.top + 34.f}, al);
@@ -809,9 +815,10 @@ void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
     for (const Hit& h : m_hits) {
         if (h.part != Part::Category || h.index < 0 || h.index > 3) continue;
         const bool on = m_query.empty() ? m_orbitTab == h.index : scope == h.index;
-        const float r = (h.rc.bottom - h.rc.top) / 2.f;
-        card(h.rc, r, on ? 0.16f : (hovered(Part::Category, h.index) ? 0.09f : 0.04f), on ? 0.16f : 0.08f);
-        DrawText(m_query.empty() ? kOrbitTabs[h.index] : kOrbitScopeNames[h.index], m_fmtLabel.Get(), h.rc, (on ? 1.f : 0.75f) * al);
+        const D2D1_RECT_F cr = squash(h.rc, Part::Category, h.index);
+        const float r = (cr.bottom - cr.top) / 2.f;
+        card(cr, r, on ? 0.16f : (hovered(Part::Category, h.index) ? 0.09f : 0.04f), on ? 0.16f : 0.08f);
+        DrawText(m_query.empty() ? kOrbitTabs[h.index] : kOrbitScopeNames[h.index], m_fmtLabel.Get(), cr, (on ? 1.f : 0.75f) * al);
     }
     if (!m_query.empty()) return;
 
@@ -823,10 +830,13 @@ void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
         if (!app) continue;
         ++shown;
         const bool hot = hovered(Part::Pin, h.index);
-        card(h.rc, 10.f, hot ? 0.10f : 0.045f, hot ? 0.14f : 0.07f);
-        const float cx = Cx(h.rc);
-        DrawIcon(L"app:" + app->id, {cx - 16.f, h.rc.top + 10.f, cx + 16.f, h.rc.top + 42.f}, al);
-        DrawText(app->name, m_fmtLabel.Get(), {h.rc.left + 4.f, h.rc.top + 47.f, h.rc.right - 4.f, h.rc.top + 64.f}, 0.9f * al);
+        const D2D1_RECT_F tr = squash(h.rc, Part::Pin, h.index);
+        const float k = TapScale(Part::Pin, h.index);
+        card(tr, 10.f, hot ? 0.10f : 0.045f, hot ? 0.14f : 0.07f);
+        const float cx = Cx(tr), cy = Cy(h.rc);
+        const auto at = [&](float y) { return cy + (y - cy) * k; };  // the content squashes with its tile
+        DrawIcon(L"app:" + app->id, {cx - 16.f * k, at(h.rc.top + 10.f), cx + 16.f * k, at(h.rc.top + 42.f)}, al);
+        DrawText(app->name, m_fmtLabel.Get(), {tr.left + 4.f, at(h.rc.top + 47.f), tr.right - 4.f, at(h.rc.top + 64.f)}, 0.9f * al);
     }
     if (!shown && m_orbitTab <= 1 && !m_apps.empty())
         DrawText(L"Right-click an app in All apps to pin it here", m_fmtLabel.Get(),
@@ -845,7 +855,7 @@ void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
             const FileEntry& f = m_recent[h.index];
             if (hovered(Part::Recent, h.index)) {
                 m_solid->SetColor(White(0.08f * al));
-                m_ctx->FillRoundedRectangle(Theme::Round({h.rc, 8.f, 8.f}), m_solid.Get());
+                m_ctx->FillRoundedRectangle(Theme::Round({squash(h.rc, Part::Recent, h.index), 8.f, 8.f}), m_solid.Get());
             }
             DrawIcon(f.path, {h.rc.left + 8.f, h.rc.top + 8.f, h.rc.left + 36.f, h.rc.top + 36.f}, al);
             DrawText(f.name, m_fmtTitle.Get(), {h.rc.left + 46.f, h.rc.top + 4.f, h.rc.right - 8.f, h.rc.top + 24.f}, al);
@@ -860,9 +870,10 @@ void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
         for (const Hit& h : m_hits) {
             if (h.part != Part::Tool || h.index < 0 || h.index > 3) continue;
             const bool hot = hovered(Part::Tool, h.index);
-            card(h.rc, 12.f, hot ? 0.10f : 0.045f, hot ? 0.14f : 0.07f);
-            DrawGlyph(kToolGlyph[h.index], m_fmtGlyphBig.Get(), {h.rc.left, h.rc.top + 18.f, h.rc.right, h.rc.top + 52.f}, 0.9f * al);
-            DrawText(kTools[h.index], m_fmtLabel.Get(), {h.rc.left + 6.f, h.rc.top + 58.f, h.rc.right - 6.f, h.rc.top + 78.f}, 0.9f * al);
+            const D2D1_RECT_F tr = squash(h.rc, Part::Tool, h.index);
+            card(tr, 12.f, hot ? 0.10f : 0.045f, hot ? 0.14f : 0.07f);
+            DrawGlyph(kToolGlyph[h.index], m_fmtGlyphBig.Get(), {tr.left, tr.top + 16.f, tr.right, tr.top + 50.f}, 0.9f * al);
+            DrawText(kTools[h.index], m_fmtLabel.Get(), {tr.left + 6.f, tr.top + 56.f, tr.right - 6.f, tr.top + 76.f}, 0.9f * al);
         }
     }
 }

@@ -80,6 +80,7 @@ add_executable(GlassIsland WIN32
   src/ShelfActions.cpp
   src/L10n.cpp
   src/Settings.cpp
+  src/ShellAsync.cpp
   src/Tray.cpp
   src/Startup.cpp
   src/Shell.cpp

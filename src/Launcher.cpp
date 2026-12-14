@@ -1,5 +1,6 @@
 #include "GlassMenu.h"
 #include "Launcher.h"
+#include "ShellAsync.h"
 #include "LauncherCalc.h"
 #include "LauncherSearch.h"
 #include "L10n.h"
@@ -329,6 +330,7 @@ bool Launcher::Create(HINSTANCE instance, const Settings& settings, Gpu* gpu, Ba
     m_scroll.Configure(260.f, 2.f * std::sqrt(260.f), 0.3f);
     m_search.ConfigurePreset(Spring::Preset::Fluid, 0.003f);
     m_spotH.ConfigurePreset(Spring::Preset::Fluid, 0.2f);
+    m_tap.Configure(1400.f, 2.f * std::sqrt(1400.f) * 0.38f, 0.002f);  // fast in, a lively rebound out
     m_tabUX.ConfigurePreset(Spring::Preset::Snappy, 0.2f);
     m_tabUW.ConfigurePreset(Spring::Preset::Snappy, 0.2f);
     m_qlA.ConfigurePreset(Spring::Preset::Bouncy, 0.003f);
@@ -988,21 +990,7 @@ void Launcher::MoveSelection(int delta) {
 
 void Launcher::LaunchApp(const std::wstring& id, bool admin) {
     RecordLaunch(id);
-    ComPtr<IShellItem> item;
-    PIDLIST_ABSOLUTE pidl = nullptr;
-    if (SUCCEEDED(SHCreateItemInKnownFolder(FOLDERID_AppsFolder, KF_FLAG_DEFAULT, id.c_str(), IID_PPV_ARGS(&item))) &&
-        SUCCEEDED(SHGetIDListFromObject(item.Get(), &pidl))) {
-        SHELLEXECUTEINFOW sei{sizeof(sei)};
-        sei.fMask = SEE_MASK_INVOKEIDLIST | SEE_MASK_FLAG_NO_UI;
-        sei.lpIDList = pidl;
-        sei.lpVerb = admin ? L"runas" : nullptr;
-        sei.nShow = SW_SHOWNORMAL;
-        const BOOL ok = ShellExecuteExW(&sei);
-        CoTaskMemFree(pidl);
-        if (ok) return;
-    }
-    const std::wstring target = L"shell:AppsFolder\\" + id;
-    ShellExecuteW(nullptr, admin ? L"runas" : L"open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    ShellAsync::LaunchApp(id, admin);  // off the UI thread: the card keeps animating closed
 }
 
 void Launcher::Activate(const Result& r) {
@@ -1014,7 +1002,7 @@ void Launcher::Activate(const Result& r) {
     case Kind::Web:
     case Kind::File:
     case Kind::Folder:
-        ShellExecuteW(nullptr, L"open", r.target.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        ShellAsync::Open(L"open", r.target.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         break;
     case Kind::Calc:
         CopyText(m_hwnd, r.target);
@@ -1030,10 +1018,10 @@ void Launcher::Activate(const Result& r) {
         if (r.target.rfind(L"copy:", 0) == 0) {
             CopyText(m_hwnd, r.target.substr(5));
         } else if (r.target.rfind(L"open:", 0) == 0) {
-            ShellExecuteW(nullptr, L"open", r.target.c_str() + 5, nullptr, nullptr, SW_SHOWNORMAL);
+            ShellAsync::Open(L"open", r.target.c_str() + 5, nullptr, nullptr, SW_SHOWNORMAL);
         } else if (r.target.rfind(L"reveal:", 0) == 0) {
             const std::wstring args = L"/select,\"" + r.target.substr(7) + L"\"";
-            ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+            ShellAsync::Open(L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
         } else if (r.target.rfind(L"app:", 0) == 0 && r.target.size() > 6) {
             const int what = r.target[4] - L'0';
             const std::wstring id = r.target.substr(6);
@@ -1058,7 +1046,7 @@ void Launcher::Activate(const Result& r) {
             }
         } else if (r.target.rfind(L"run:", 0) == 0) {
             const std::wstring args = L"/k " + r.target.substr(4);
-            ShellExecuteW(nullptr, L"open", L"cmd.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+            ShellAsync::Open(L"open", L"cmd.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
         } else if (r.target.rfind(L"kill:", 0) == 0) {  // a polite close: the app may ask to save
             const DWORD pid = static_cast<DWORD>(_wtoi(r.target.c_str() + 5));
             EnumWindows([](HWND w, LPARAM lp) -> BOOL {
@@ -1103,9 +1091,9 @@ void Launcher::ShowAppMenu(const std::wstring& id, POINT pt) {
     } else if (cmd == 7) {
         if (onAddToDock) onAddToDock(L"shell:AppsFolder\\" + id);
     } else if (cmd == 4) {
-        ShellExecuteW(nullptr, L"open", L"shell:AppsFolder", nullptr, nullptr, SW_SHOWNORMAL);
+        ShellAsync::Open(L"open", L"shell:AppsFolder", nullptr, nullptr, SW_SHOWNORMAL);
     } else if (cmd == 5 || cmd == 6) {
-        ShellExecuteW(nullptr, L"open", L"ms-settings:appsfeatures", nullptr, nullptr, SW_SHOWNORMAL);
+        ShellAsync::Open(L"open", L"ms-settings:appsfeatures", nullptr, nullptr, SW_SHOWNORMAL);
         Close();
     }
 }
@@ -1122,11 +1110,11 @@ void Launcher::ShowFileMenu(const std::wstring& path, POINT pt) {
     m_menuOpen = false;
     DestroyMenu(menu);
     if (cmd == 1) {
-        ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        ShellAsync::Open(L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         Close();
     } else if (cmd == 2) {
         const std::wstring args = L"/select,\"" + path + L"\"";
-        ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+        ShellAsync::Open(L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
         Close();
     } else if (cmd == 3) {
         CopyText(m_hwnd, path);
@@ -1164,7 +1152,7 @@ void Launcher::RunPower(int cmd) {
     case 3: SetSuspendState(TRUE, FALSE, FALSE); break;
     case 4: ExitWindowsEx(EWX_LOGOFF, reason); break;
     case 5: EnableShutdownPrivilege(); ExitWindowsEx(EWX_REBOOT, reason); break;
-    case 6: ShellExecuteW(nullptr, L"open", L"shutdown.exe", L"/r /fw /t 0", nullptr, SW_SHOWNORMAL); break;
+    case 6: ShellAsync::Open(L"open", L"shutdown.exe", L"/r /fw /t 0", nullptr, SW_SHOWNORMAL); break;
     case 7:
         ShellExecuteW(nullptr, L"open", L"taskkill.exe", L"/f /im explorer.exe", nullptr, SW_HIDE);
         ShellExecuteW(nullptr, L"open", L"explorer.exe", nullptr, nullptr, SW_SHOWNORMAL);
@@ -1197,7 +1185,7 @@ void Launcher::Tick() {
         m_lpWheelPending = false;
     }
     bool settled = true;
-    for (Spring* sp : {&m_open, &m_page, &m_scroll, &m_search, &m_selY, &m_hlX, &m_hlY, &m_hlW, &m_hlH, &m_hlA, &m_qlA, &m_spotH, &m_tabUX, &m_tabUW}) {
+    for (Spring* sp : {&m_open, &m_page, &m_scroll, &m_search, &m_selY, &m_hlX, &m_hlY, &m_hlW, &m_hlH, &m_hlA, &m_qlA, &m_spotH, &m_tabUX, &m_tabUW, &m_tap}) {
         sp->Step(dt);
         settled = settled && sp->Settled();
     }
@@ -1216,8 +1204,9 @@ void Launcher::Tick() {
         return;
     }
     if (settled) {
-        for (Spring* sp : {&m_open, &m_page, &m_scroll, &m_search, &m_selY, &m_hlX, &m_hlY, &m_hlW, &m_hlH, &m_hlA, &m_qlA, &m_spotH, &m_tabUX, &m_tabUW})
+        for (Spring* sp : {&m_open, &m_page, &m_scroll, &m_search, &m_selY, &m_hlX, &m_hlY, &m_hlW, &m_hlH, &m_hlA, &m_qlA, &m_spotH, &m_tabUX, &m_tabUW, &m_tap})
             sp->Snap();
+        if (!m_tapDown) m_tapPart = Part::None;
         const float dpiScale = m_dpi / 96.f;
         for (Spring* sp : {&m_selY, &m_hlX, &m_hlY, &m_hlW, &m_hlH}) sp->SnapToPixels(dpiScale);
     }
@@ -1293,7 +1282,7 @@ void Launcher::ActivateHit(const Hit& h) {
         break;
     case Part::Recent:
         if (h.index < static_cast<int>(m_recent.size())) {
-            ShellExecuteW(nullptr, L"open", m_recent[h.index].path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            ShellAsync::Open(L"open", m_recent[h.index].path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
             Close();
         }
         break;
@@ -1310,7 +1299,7 @@ void Launcher::ActivateHit(const Hit& h) {
             Close();
             if (onClipboard) onClipboard();
         } else {
-            ShellExecuteW(nullptr, L"open", L"ms-settings:", nullptr, nullptr, SW_SHOWNORMAL);
+            ShellAsync::Open(L"open", L"ms-settings:", nullptr, nullptr, SW_SHOWNORMAL);
             Close();
         }
         break;
@@ -1353,15 +1342,15 @@ void Launcher::ActivateHit(const Hit& h) {
         m_hlA.target = 0.f;
         break;
     case Part::User:
-        ShellExecuteW(nullptr, L"open", L"ms-settings:yourinfo", nullptr, nullptr, SW_SHOWNORMAL);
+        ShellAsync::Open(L"open", L"ms-settings:yourinfo", nullptr, nullptr, SW_SHOWNORMAL);
         Close();
         break;
     case Part::SettingsBtn:
-        ShellExecuteW(nullptr, L"open", L"ms-settings:", nullptr, nullptr, SW_SHOWNORMAL);
+        ShellAsync::Open(L"open", L"ms-settings:", nullptr, nullptr, SW_SHOWNORMAL);
         Close();
         break;
     case Part::FilesBtn:
-        ShellExecuteW(nullptr, L"open", L"explorer.exe", nullptr, nullptr, SW_SHOWNORMAL);
+        ShellAsync::Open(L"open", L"explorer.exe", nullptr, nullptr, SW_SHOWNORMAL);
         Close();
         break;
     case Part::Power: {
@@ -1469,6 +1458,16 @@ LRESULT Launcher::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         Kick();
         return 0;
     case WM_LBUTTONDOWN: {
+        if (Orbit() && SpotMode()) {  // press: the tile under the pointer squashes until release
+            const D2D1_POINT_2F p = ToPanel(lp);
+            if (const Hit* h = HitAt(p.x, p.y); h && h->part != Part::Search) {
+                m_tapPart = h->part;
+                m_tapIndex = h->index;
+                m_tapDown = true;
+                m_tap.target = 1.f;
+                Kick();
+            }
+        }
         if (Lp() && m_query.empty() && !Orbit()) {  // drag-to-pin belongs to the full app grid
             const D2D1_POINT_2F p = ToPanel(lp);
             if (const Hit* h = HitAt(p.x, p.y); h && h->index >= 0 && h->index < static_cast<int>(m_apps.size()) &&
@@ -1486,6 +1485,11 @@ LRESULT Launcher::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_LBUTTONUP: {
         const D2D1_POINT_2F p = ToPanel(lp);
+        if (m_tapDown) {  // release: spring back, overshooting a little
+            m_tapDown = false;
+            m_tap.target = 0.f;
+            Kick();
+        }
         if (m_pinDragCandidate) {
             const bool dragged = m_pinDragging;
             const std::wstring source = m_dragPinId;
@@ -1648,9 +1652,9 @@ LRESULT Launcher::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 const std::wstring path = m_qlPath;
                 if (ctrl) {
                     const std::wstring args = L"/select,\"" + path + L"\"";
-                    ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+                    ShellAsync::Open(L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
                 } else {
-                    ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                    ShellAsync::Open(L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
                 }
                 Close();
                 return 0;

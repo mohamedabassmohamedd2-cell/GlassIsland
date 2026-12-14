@@ -1,5 +1,6 @@
 #include "GlassMenu.h"
 #include "Dock.h"
+#include "ShellAsync.h"
 #include "TopEdge.h"
 #include <cfloat>
 #include <climits>
@@ -1344,16 +1345,9 @@ void Dock::Bounce(Item* it, int hops) {
 
 void Dock::Launch(Item* it) {
     if (it->launch.empty()) return;
-    SHELLEXECUTEINFOW sei{sizeof(sei)};
-    sei.fMask = SEE_MASK_FLAG_NO_UI;
-    sei.lpFile = it->launch.c_str();
-    sei.nShow = SW_SHOWNORMAL;
-    if (ShellExecuteExW(&sei)) {
-        Bounce(it, 6);  // until its window shows up (or ~4 s)
-        ScheduleScan(500);
-    } else {
-        Log(L"Launch failed (%lu): %s", GetLastError(), it->launch.c_str());
-    }
+    ShellAsync::Open(nullptr, it->launch.c_str(), nullptr, nullptr, SW_SHOWNORMAL);  // off the UI thread
+    Bounce(it, 6);  // until its window shows up (or ~4 s)
+    ScheduleScan(500);
 }
 
 void Dock::Activate(Item* it) {
@@ -1380,7 +1374,7 @@ void Dock::Activate(Item* it) {
         return;
     }
     if (it->kind == Item::kTrash) {
-        ShellExecuteW(nullptr, L"open", it->launch.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        ShellAsync::Open(L"open", it->launch.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         return;
     }
     if (it->kind == Item::kSearch) {
@@ -1433,7 +1427,7 @@ void Dock::ItemMenu(Item* it, POINT pt) {
         PostMessageW(m_menuOwner, WM_NULL, 0, 0);
         DestroyMenu(menu);
         m_menuOpen = false;
-        if (cmd == 1) ShellExecuteW(nullptr, L"open", launch.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        if (cmd == 1) ShellAsync::Open(L"open", launch.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         if (cmd == 2) {
             SHEmptyRecycleBinW(m_menuOwner, nullptr, 0);  // Windows asks for confirmation itself
             RefreshTrash();

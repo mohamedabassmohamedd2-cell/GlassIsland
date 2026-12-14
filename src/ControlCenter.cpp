@@ -103,7 +103,7 @@ bool ControlCenter::Create(HINSTANCE instance, const Settings& settings, Gpu* gp
     crit(m_expand, 420.f, 0.86f, 0.002f);
     crit(m_volFill, 900.f, 1.f, 0.001f);
     crit(m_brightFill, 900.f, 1.f, 0.001f);
-    crit(m_press, 900.f, 1.f, 0.003f);
+    crit(m_press, 1400.f, 0.38f, 0.003f);  // "haptic": squash on press, a lively rebound past full size
     crit(m_hvA, 500.f, 1.f, 0.003f);
     for (Spring* sp : {&m_hvL, &m_hvT, &m_hvR, &m_hvB}) crit(*sp, 600.f, 0.85f, 0.1f);
     m_dark = SysControls::DarkMode();
@@ -675,7 +675,7 @@ void ControlCenter::Tick() {
 }
 
 float ControlCenter::PressScale(Part part) const {
-    return part == m_pressPart ? 1.f - 0.045f * std::clamp(m_press.value, 0.f, 1.f) : 1.f;
+    return part == m_pressPart ? 1.f - 0.06f * std::clamp(m_press.value, -0.6f, 1.f) : 1.f;
 }
 
 void ControlCenter::Module(const D2D1_RECT_F& rc, float alpha) {
@@ -876,7 +876,7 @@ void ControlCenter::DrawConn(const D2D1_RECT_F& rc, float alpha) {
     for (int i = 0; i < 2; ++i) {
         const Item& it = items[i];
         const D2D1_RECT_F c{rc.left + i * (half + kGap), rc.top, rc.left + i * (half + kGap) + half, rc.bottom};
-        const float t = OnAnim(it.part, it.on), k = PressScale(it.part);
+        const float t = OnAnim(it.part, it.on), k = PressScale(it.part) * (1.f + 0.5f * t * (1.f - t));  // the icon pops as it flips
         m_solid->SetColor(Mix(White((it.enabled ? 0.08f : 0.04f) * alpha), WithAlpha(kBlue, 0.92f * alpha), t));
         m_ctx->FillRoundedRectangle(Theme::Round({c, r, r}), m_solid.Get());
         m_solid->SetColor(White((0.07f + 0.08f * t) * alpha));
@@ -1094,7 +1094,8 @@ void ControlCenter::Render() {
             {Part::Project, &m_rcProject, kGProject, L"Project", false, true},
         };
         for (const auto& t : tiles) {
-            const float on = OnAnim(t.part, t.on), k = PressScale(t.part);
+            const float on = OnAnim(t.part, t.on);
+            const float k = PressScale(t.part) * (1.f + 0.16f * on * (1.f - on));  // a small pop as it flips
             const D2D1_RECT_F& b = *t.rc;
             const float dx = (b.right - b.left) * (1.f - k) / 2.f, dy = (b.bottom - b.top) * (1.f - k) / 2.f;
             const D2D1_RECT_F r{b.left + dx, b.top + dy, b.right - dx, b.bottom - dy};

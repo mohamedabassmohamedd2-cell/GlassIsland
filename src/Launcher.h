@@ -224,6 +224,15 @@ private:
     Spring m_open, m_page, m_scroll, m_search, m_selY;
     // Spotlight (v1.0 redesign): one glass panel that grows down from the search bar
     Spring m_spotH;
+    // Orbit's "haptic" press: the thing under the pointer squashes while held and springs back
+    // past its size on release (an underdamped spring), so a click is felt as well as seen
+    Spring m_tap;
+    Part m_tapPart = Part::None;
+    int m_tapIndex = -1;
+    bool m_tapDown = false;
+    float TapScale(Part part, int index) const {
+        return part == m_tapPart && index == m_tapIndex ? 1.f - 0.07f * std::clamp(m_tap.value, -0.6f, 1.f) : 1.f;
+    }
     bool m_spotGrid = false;  // "Apps" chip / dock tile: show the Launchpad grid instead
     bool m_qlLive = false;    // the file preview inside the results, not a full Quick Look: typing goes on
     bool SpotMode() const { return Spotish() && !m_spotGrid; }
