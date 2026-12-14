@@ -1,4 +1,5 @@
 #include "NotificationCenter.h"
+#include <shellscalingapi.h>
 #include "L10n.h"
 #include "Theme.h"
 #include <windowsx.h>
@@ -14,7 +15,7 @@ constexpr UINT kMsgStore = WM_APP + 70, kMsgWarm = WM_APP + 71;
 constexpr UINT_PTR kTimerRefresh = 1;
 
 constexpr float kW = 360.f, kM = 36.f, kR = 26.f, kPad = 12.f, kCardR = 18.f, kGapY = 8.f;
-constexpr float kCalH = 236.f;
+constexpr float kCalH = 236.f, kTodayH = 52.f;
 constexpr wchar_t kGGear = 0xE713, kGClose = 0xE711, kGLeft = 0xE76B, kGRight = 0xE76C, kGBell = 0xEA8F;
 
 D2D1_COLOR_F White(float a) { return Theme::Ink(a); }  // "ink": white on dark glass, black on light
@@ -128,11 +129,20 @@ void NotificationCenter::Kick() {
     QueryPerformanceCounter(&m_last);
 }
 
+HMONITOR NotificationCenter::PanelMonitor() const {
+    MONITORINFO probe{sizeof(probe)};
+    if (m_mon && GetMonitorInfoW(m_mon, &probe)) return m_mon;  // still attached
+    return MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
+}
+
 void NotificationCenter::Layout() {
-    m_dpi = static_cast<float>(GetDpiForWindow(m_hwnd));
+    const HMONITOR mon = PanelMonitor();
+    UINT dx = 96, dy = 96;
+    if (FAILED(GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &dx, &dy))) dx = GetDpiForWindow(m_hwnd);
+    m_dpi = static_cast<float>(dx);
     const float s = m_dpi / 96.f;
     MONITORINFO mi{sizeof(mi)};
-    GetMonitorInfoW(MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY), &mi);
+    GetMonitorInfoW(mon, &mi);
     // Open below the top bar even when it reserves no strip ("hide when maximized"), so the
     // icon that opened the panel, and its "open" highlight, stay in view (Mac menu-bar style).
     if (m_settings.replaceTaskbar && BarAtBottom(m_settings))  // the pill is down by the dock: stop above that row
@@ -153,7 +163,7 @@ void NotificationCenter::Layout() {
     } else {
         m_backdrop->SetRegion(m_bdTarget, wr);
     }
-    m_rcCal = {kPad, m_h - kPad - kCalH, kW - kPad, m_h - kPad};
+    m_rcCal = {kPad, m_h - kPad - (CalCompact() ? kTodayH : kCalH), kW - kPad, m_h - kPad};
     const size_t rows = std::min<size_t>(m_next.size(), 3);
     m_rcNext = rows ? D2D1_RECT_F{kPad, m_rcCal.top - 8.f - (34.f + 30.f * rows), kW - kPad, m_rcCal.top - 8.f} : D2D1_RECT_F{};
     const float above = rows ? m_rcNext.top : m_rcCal.top;
@@ -193,6 +203,9 @@ void NotificationCenter::Open() {
         m_scroll.SetImmediate(0.f);
         m_expanded.clear();
         m_monthOffset = 0;
+        m_calOpen = false;
+        POINT cur;
+        m_mon = GetCursorPos(&cur) ? MonitorFromPoint(cur, MONITOR_DEFAULTTOPRIMARY) : nullptr;
         m_hoverRow = -1;
         Layout();
         Pull(true);
@@ -246,7 +259,9 @@ void NotificationCenter::Pull(bool fromStore) {
         }
         onCounts(counts);
     }
+    const bool compact = CalCompact();
     Regroup();
+    if (compact != CalCompact()) Layout();  // the calendar folded or unfolded: the list gets / gives room
     LayoutRows();
 }
 
@@ -385,7 +400,17 @@ void NotificationCenter::Activate(Part part, int index) {
         ++m_monthOffset;
         break;
     case Part::CalTitle:
+        if (m_monthOffset == 0 && m_calOpen && !m_groups.empty()) {  // this month again: fold back to "Today"
+            m_calOpen = false;
+            Layout();
+            LayoutRows();
+        }
         m_monthOffset = 0;
+        break;
+    case Part::CalToday:
+        m_calOpen = true;
+        Layout();
+        LayoutRows();
         break;
     default:
         break;
@@ -636,6 +661,30 @@ void NotificationCenter::DrawUpNext(const D2D1_RECT_F& rc, float a) {
     }
 }
 
+// The folded calendar: "Monday 14 December" with the day number in a dot; click for the month.
+void NotificationCenter::DrawToday(const D2D1_RECT_F& rc, float a) {
+    m_solid->SetColor(White(0.075f * a));
+    m_ctx->FillRoundedRectangle(Theme::Round({rc, kCardR, kCardR}), m_solid.Get());
+    m_solid->SetColor(White(0.07f * a));
+    m_ctx->DrawRoundedRectangle(Theme::Round({rc, kCardR, kCardR}), m_solid.Get(), 0.8f);
+    SYSTEMTIME today;
+    GetLocalTime(&today);
+    const float cy = (rc.top + rc.bottom) / 2, r = 15.f, cx = rc.left + 14.f + r;
+    m_solid->SetColor(Theme::Accent(a));
+    m_ctx->FillEllipse({{cx, cy}, r, r}, m_solid.Get());
+    const std::wstring day = std::to_wstring(today.wDay);
+    Text(day, m_fmtDay.Get(), {cx - r, cy - r, cx + r, cy + r}, White(a));
+    wchar_t wd[64]{}, md[64]{};
+    GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &today, L"dddd", wd, 64, nullptr);
+    GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &today, L"d MMMM", md, 64, nullptr);
+    Text(wd, m_fmtTitle.Get(), {cx + r + 12.f, cy - 18.f, rc.right - 60.f, cy + 1.f}, White(0.95f * a));
+    Text(md, m_fmtSmall.Get(), {cx + r + 12.f, cy + 1.f, rc.right - 60.f, cy + 18.f}, White(0.55f * a));
+    const wchar_t gr = kGRight;
+    m_solid->SetColor(White(0.55f * a));
+    L10n::DrawText(m_ctx, &gr, 1, m_fmtGlyph.Get(), {rc.right - 40.f, cy - 13.f, rc.right - 12.f, cy + 13.f}, m_solid.Get());
+    m_hits.push_back({Part::CalToday, 0, rc});
+}
+
 void NotificationCenter::DrawCalendar(const D2D1_RECT_F& rc, float a) {
     m_solid->SetColor(White(0.075f * a));
     m_ctx->FillRoundedRectangle(Theme::Round({rc, kCardR, kCardR}), m_solid.Get());
@@ -791,7 +840,8 @@ void NotificationCenter::Render() {
         if (h.part == Part::Card) m_hits.push_back(h);
     m_ctx->PopAxisAlignedClip();
 
-    DrawCalendar(m_rcCal, a);
+    if (CalCompact()) DrawToday(m_rcCal, a);
+    else DrawCalendar(m_rcCal, a);
     if (!m_next.empty()) DrawUpNext(m_rcNext, a);
     if (m_hasWx) DrawWeather(m_rcWx, a);
 

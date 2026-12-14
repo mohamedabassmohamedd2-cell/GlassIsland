@@ -76,6 +76,10 @@ private:
     static LRESULT CALLBACK WndProc(HWND, UINT, WPARAM, LPARAM);
     LRESULT HandleMessage(UINT msg, WPARAM wp, LPARAM lp);
     void Kick();
+    // the screen the panel opens on: the one under the pointer when it opened (you clicked a
+    // bar or pill there), so a second monitor's bar opens its panel on that monitor
+    HMONITOR m_mon = nullptr;
+    HMONITOR PanelMonitor() const;
     void Layout();
     bool m_bottom = false;  // opens from the bottom-right corner, above Windows' taskbar
     float PanelTop() const;  // panel top inside the window, DIP

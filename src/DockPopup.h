@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 #include <dwmapi.h>
+#include <wincodec.h>
 #include <functional>
 #include <map>
 #include <string>
@@ -27,6 +28,11 @@ public:
     // a dock folder stack: these apps (name, launch target) in a grid; click one to start it
     void ShowApps(const std::wstring& title, const std::vector<std::pair<std::wstring, std::wstring>>& apps, int anchorX,
                   int bottomY);
+    // hidden tray icons (the bottom pill's "^"): a small icon grid; the name shows on hover
+    void ShowIcons(const std::vector<std::pair<std::wstring, Microsoft::WRL::ComPtr<IWICBitmapSource>>>& icons,
+                   int anchorX, int bottomY);
+    bool IsIcons() const { return m_iconMode; }
+    std::function<void(int, bool)> onIconClick;  // index, right button
     void Hide();
     bool IsShown() const { return m_hwnd && m_open.target > 0.5f; }
     bool IsFiles() const { return m_files; }
@@ -48,6 +54,7 @@ private:
         D2D1_RECT_F rc{};               // whole cell (DIP, card coordinates)
         D2D1_RECT_F img{};              // thumbnail / icon area
         bool minimized = false;
+        Microsoft::WRL::ComPtr<IWICBitmapSource> wic;  // icon grid mode
     };
     template <typename T> using ComPtr = Microsoft::WRL::ComPtr<T>;
 
@@ -73,6 +80,8 @@ private:
     std::wstring m_title, m_folder;
     int m_hoverCell = -1;
     bool m_hoverClose = false, m_hoverFooter = false, m_hoverNew = false;
+    bool m_iconMode = false;
+    std::map<IWICBitmapSource*, ComPtr<ID2D1Bitmap1>> m_wicBmp;  // icon grid: per-source D2D copies
     std::wstring m_newLaunch;   // windows mode: the "New window" tile's target (empty = none)
     D2D1_RECT_F m_newRc{};
     int m_anchorX = 0, m_bottomY = 0;

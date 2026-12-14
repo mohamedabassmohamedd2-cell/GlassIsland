@@ -108,6 +108,7 @@ void DockPopup::ShowWindows(const std::vector<HWND>& windows, int anchorX, int b
     ClearThumbs();
     m_cells.clear();
     m_files = false;
+    m_iconMode = false;
     m_hoverCell = -1;
     m_hoverNew = false;
     m_newLaunch = newLaunch;
@@ -144,6 +145,7 @@ void DockPopup::ShowFiles(const std::wstring& title, const std::wstring& folder,
     ClearThumbs();
     m_cells.clear();
     m_files = true;
+    m_iconMode = false;
     m_title = title;
     m_folder = folder;
     m_hoverCell = -1;
@@ -172,6 +174,7 @@ void DockPopup::ShowApps(const std::wstring& title, const std::vector<std::pair<
     if (!m_hwnd) return;
     ClearThumbs();
     m_files = true;
+    m_iconMode = false;
     m_title = title;
     m_folder.clear();  // no "Open in File Explorer" footer
     ShowGrid(apps, anchorX, bottomY);
@@ -197,6 +200,40 @@ void DockPopup::ShowGrid(const std::vector<std::pair<std::wstring, std::wstring>
     }
     const int rows = std::max(1, (n + kFileCols - 1) / kFileCols);
     Place(2 * kPad + kFileCols * kFileW, kHeadH + rows * kFileH + FootH(), anchorX, bottomY);
+    if (!wasShown) m_open.SetImmediate(0.f);
+    m_open.target = 1.f;
+    ShowWindow(m_hwnd, SW_SHOWNOACTIVATE);
+    Kick();
+}
+
+void DockPopup::ShowIcons(const std::vector<std::pair<std::wstring, ComPtr<IWICBitmapSource>>>& icons, int anchorX,
+                          int bottomY) {
+    if (!m_hwnd || icons.empty()) return;
+    const bool wasShown = IsWindowVisible(m_hwnd) != FALSE;
+    ClearThumbs();
+    m_cells.clear();
+    m_files = false;
+    m_iconMode = true;
+    m_newLaunch.clear();
+    m_folder.clear();
+    m_hoverCell = -1;
+    m_hoverClose = m_hoverFooter = m_hoverNew = false;
+    m_wicBmp.clear();
+    constexpr int kCols = 5;
+    constexpr float kCell = 44.f, kHead = 30.f;
+    const int n = static_cast<int>(std::min<size_t>(icons.size(), 30));
+    for (int i = 0; i < n; ++i) {
+        Cell c;
+        c.title = icons[i].first;
+        if (const size_t nl = c.title.find_first_of(L"\r\n"); nl != std::wstring::npos) c.title.resize(nl);
+        c.wic = icons[i].second;
+        const int col = i % kCols, row = i / kCols;
+        c.rc = {kPad + col * kCell, kHead + row * kCell, kPad + (col + 1) * kCell, kHead + (row + 1) * kCell};
+        c.img = {c.rc.left + 4.f, c.rc.top + 4.f, c.rc.right - 4.f, c.rc.bottom - 4.f};
+        m_cells.push_back(std::move(c));
+    }
+    const int cols = std::min(n, kCols), rows = (n + kCols - 1) / kCols;
+    Place(2 * kPad + std::max(cols, 4) * kCell, kHead + rows * kCell + kPad, anchorX, bottomY);
     if (!wasShown) m_open.SetImmediate(0.f);
     m_open.target = 1.f;
     ShowWindow(m_hwnd, SW_SHOWNOACTIVATE);
@@ -320,6 +357,7 @@ void DockPopup::Render() {
         m_resGen = m_renderer.Generation();
         m_solid.Reset();
         m_iconBmp.clear();
+        m_wicBmp.clear();
         ctx->CreateSolidColorBrush(White(1.f), &m_solid);
     }
     if (!m_solid) {
@@ -339,7 +377,27 @@ void DockPopup::Render() {
         m_solid->SetColor(c);
         L10n::DrawText(ctx, t.c_str(), static_cast<UINT32>(t.size()), f, rc, m_solid.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
     };
-    if (!m_files) {
+    if (m_iconMode) {
+        const std::wstring head = m_hoverCell >= 0 && m_hoverCell < static_cast<int>(m_cells.size()) &&
+                                          !m_cells[m_hoverCell].title.empty()
+                                      ? m_cells[m_hoverCell].title
+                                      : std::wstring(L"Hidden icons");
+        text(head, m_fmtCell.Get(), {kPad + 4.f, 4.f, m_w - kPad, 28.f}, White(0.85f));
+        for (int i = 0; i < static_cast<int>(m_cells.size()); ++i) {
+            Cell& c = m_cells[i];
+            if (i == m_hoverCell) {
+                m_solid->SetColor(White(0.14f));
+                ctx->FillRoundedRectangle(Theme::Round({c.img, 9.f, 9.f}), m_solid.Get());
+            }
+            if (!c.wic) continue;
+            auto& bmp = m_wicBmp[c.wic.Get()];
+            if (!bmp) ctx->CreateBitmapFromWicBitmap(c.wic.Get(), nullptr, &bmp);
+            if (!bmp) continue;
+            const float cx = (c.img.left + c.img.right) / 2, cy = (c.img.top + c.img.bottom) / 2, h = 12.f;
+            L10n::DrawBitmap(ctx, bmp.Get(), {cx - h, cy - h, cx + h, cy + h}, 1.f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+                             nullptr, nullptr);
+        }
+    } else if (!m_files) {
         for (int i = 0; i < static_cast<int>(m_cells.size()); ++i) {
             const Cell& c = m_cells[i];
             const bool hover = i == m_hoverCell;
@@ -396,7 +454,7 @@ void DockPopup::Render() {
     ctx->PopLayer();
     ctx->SetTransform(D2D1::Matrix3x2F::Identity());
     // DWM draws live thumbnails above our own content, so the ✕ lives in the title row.
-    if (!m_files && m_hoverCell >= 0 && m_hoverCell < static_cast<int>(m_cells.size())) {
+    if (!m_files && !m_iconMode && m_hoverCell >= 0 && m_hoverCell < static_cast<int>(m_cells.size())) {
         const Cell& c = m_cells[m_hoverCell];
         const D2D1_POINT_2F p{kM + c.rc.right - 11.f, kM + dy + c.img.bottom + 13.f};
         m_solid->SetColor(m_hoverClose ? D2D1::ColorF(1.f, 0.27f, 0.23f, a) : D2D1::ColorF(0.25f, 0.25f, 0.28f, a));
@@ -434,7 +492,7 @@ void DockPopup::CloseCell(int cell) {
 }
 
 bool DockPopup::OnClose(float x, float y, int cell) const {
-    if (m_files || cell < 0) return false;
+    if (m_files || m_iconMode || cell < 0) return false;
     const Cell& c = m_cells[cell];
     const float dx = x - (c.rc.right - 11.f), dy = y - (c.img.bottom + 13.f);
     return dx * dx + dy * dy <= 12.f * 12.f;
@@ -490,8 +548,18 @@ LRESULT DockPopup::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         m_hoverClose = m_hoverFooter = m_hoverNew = false;
         Kick();
         return 0;
+    case WM_RBUTTONUP: {
+        if (!m_iconMode) return 0;
+        const D2D1_POINT_2F p = pt();
+        const int cell = CellAt(p.x, p.y);
+        if (cell >= 0 && onIconClick) {
+            Hide();
+            onIconClick(cell, true);
+        }
+        return 0;
+    }
     case WM_MBUTTONUP: {  // middle-click a window preview: close that window, like a browser tab
-        if (m_files) return 0;
+        if (m_files || m_iconMode) return 0;
         const D2D1_POINT_2F p = pt();
         const int cell = CellAt(p.x, p.y);
         if (cell < 0) return 0;
@@ -501,6 +569,13 @@ LRESULT DockPopup::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONUP: {
         const D2D1_POINT_2F p = pt();
         const int cell = CellAt(p.x, p.y);
+        if (m_iconMode) {
+            if (cell >= 0 && onIconClick) {
+                Hide();
+                onIconClick(cell, false);
+            }
+            return 0;
+        }
         if (m_files) {
             if (m_hoverFooter) {
                 ShellExecuteW(nullptr, L"open", m_folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);

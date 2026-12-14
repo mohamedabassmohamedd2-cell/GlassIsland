@@ -1,4 +1,5 @@
 #include "ControlCenter.h"
+#include <shellscalingapi.h>
 #include "L10n.h"
 #include "Theme.h"
 #include <windowsx.h>
@@ -161,12 +162,21 @@ void ControlCenter::LayoutModules() {
     m_maxH = std::max(m_maxH, m_h + (m_haveBright ? 0.f : 76.f));
 }
 
+HMONITOR ControlCenter::PanelMonitor() const {
+    MONITORINFO probe{sizeof(probe)};
+    if (m_mon && GetMonitorInfoW(m_mon, &probe)) return m_mon;  // still attached
+    return MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
+}
+
 void ControlCenter::Layout() {
     LayoutModules();
-    m_dpi = static_cast<float>(GetDpiForWindow(m_hwnd));
+    const HMONITOR mon = PanelMonitor();
+    UINT dx = 96, dy = 96;
+    if (FAILED(GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &dx, &dy))) dx = GetDpiForWindow(m_hwnd);
+    m_dpi = static_cast<float>(dx);
     const float s = m_dpi / 96.f;
     MONITORINFO mi{sizeof(mi)};
-    GetMonitorInfoW(MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY), &mi);
+    GetMonitorInfoW(mon, &mi);
     // Open below the top bar even when it reserves no strip ("hide when maximized"), so the
     // icon that opened the panel, and its "open" highlight, stay in view (Mac menu-bar style).
     if (m_settings.replaceTaskbar)
@@ -255,6 +265,8 @@ void ControlCenter::Open() {
     if (wasShown || m_outputs.empty()) PullQuick();
     else PostMessageW(m_hwnd, kMsgQuick, 0, 0);  // audio devices, mic, power: read after the first frame is up
     if (!wasShown) {
+        POINT cur;
+        m_mon = GetCursorPos(&cur) ? MonitorFromPoint(cur, MONITOR_DEFAULTTOPRIMARY) : nullptr;
         m_open.SetImmediate(0.f);
         m_expand.SetImmediate(0.f);
         m_volFill.SetImmediate(m_muted ? 0.f : m_volume);

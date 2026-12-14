@@ -31,7 +31,7 @@ constexpr wchar_t kBarClass[] = L"GlassIsland.TopBar";
 constexpr UINT kMsgAppBar = WM_APP + 31;
 constexpr UINT kMsgNet = WM_APP + 32;
 constexpr UINT kMsgNetResult = WM_APP + 35;  // wParam net, lParam signal (from the network worker)
-constexpr UINT_PTR kTimerClock = 1, kTimerReveal = 2, kTimerActive = 3;
+constexpr UINT_PTR kTimerClock = 1, kTimerReveal = 2, kTimerActive = 3, kTimerTrayPop = 4;
 constexpr float kShadow = 12.f;  // room below the bar for its soft shadow
 constexpr float kPadY = 4.f;
 constexpr wchar_t kGlyphWifi1 = 0xE872, kGlyphWifi2 = 0xE873, kGlyphWifi3 = 0xE874, kGlyphWifi = 0xE701, kGlyphEthernet = 0xE839, kGlyphMute = 0xE74F, kGlyphVol0 = 0xE992,
@@ -101,6 +101,8 @@ TopBar::~TopBar() {
 bool TopBar::Create(HINSTANCE instance, const Settings& settings, Gpu* gpu, Backdrop* backdrop, TrayHost* tray,
                     HMONITOR monitor) {
     m_settings = settings;
+    m_gpu = gpu;
+    m_instance = instance;
     m_secondary = monitor != nullptr;
     m_monitor = monitor;
     if (!m_secondary) {  // the island tells this bar when it grows or shrinks
@@ -492,6 +494,43 @@ void TopBar::SetWeather(const std::wstring& icon, const std::wstring& temp) {
 void TopBar::ShowTrayOverflow(POINT pt, bool right) {
     const int hidden = std::min(m_trayHidden, static_cast<int>(m_icons.size()));
     if (hidden <= 0) return;
+    if (Bottom() && !right) {  // a glass grid of the icons above the "^", like Windows' own
+        if (!m_trayPopMade) {
+            m_trayPopMade = true;
+            if (m_trayPop.Create(m_instance, m_gpu, m_settings)) {
+                m_trayPop.onIconClick = [this](int i, bool r) {
+                    if (i < 0 || i >= static_cast<int>(m_trayPopIcons.size()) || !m_tray) return;
+                    POINT at;
+                    GetCursorPos(&at);
+                    m_tray->Click(m_trayPopIcons[i], r, false, at);
+                };
+                m_trayPop.onHover = [this](bool in) {
+                    if (!in) SetTimer(m_hwnd, kTimerTrayPop, 450, nullptr);
+                };
+            }
+        }
+        if (m_trayPop.IsShown()) {
+            m_trayPop.Hide();
+            return;
+        }
+        std::vector<std::pair<std::wstring, ComPtr<IWICBitmapSource>>> grid;
+        m_trayPopIcons.assign(m_icons.begin(), m_icons.begin() + hidden);
+        for (const TrayIcon& t : m_trayPopIcons) {
+            auto c = m_iconCache.find({t.hwnd, t.id});
+            grid.emplace_back(t.tip, c == m_iconCache.end() ? nullptr : c->second.wic);
+        }
+        const float s = m_dpi / 96.f;
+        RECT wr;
+        GetWindowRect(m_hwnd, &wr);
+        int ax = pt.x;
+        for (const Hit& h : m_hits)
+            if (h.part == Part::Tray && h.index == kTrayOverflow)
+                ax = wr.left + static_cast<int>(std::lround((h.rc.left + h.rc.right) / 2 * s));
+        m_trayPop.ShowIcons(grid, ax, wr.top + static_cast<int>(std::lround(m_bandT * s)) - static_cast<int>(std::lround(4 * s)));
+        SetTimer(m_hwnd, kTimerTrayPop, 2500, nullptr);  // never touched: close on its own
+        if (onWake) onWake();
+        return;
+    }
     HMENU m = CreatePopupMenu();
     for (int i = 0; i < hidden; ++i) {
         std::wstring tip = m_icons[i].tip;
@@ -623,6 +662,7 @@ void TopBar::OnTrayChanged() {
 // ---------------------------------------------------------------- frame
 
 void TopBar::Tick() {
+    if (m_trayPop.IsAnimating()) m_trayPop.Tick();
     if (!m_hwnd) {
         m_animating = false;
         return;
@@ -1233,6 +1273,12 @@ LRESULT TopBar::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         ApplyNetwork(static_cast<int>(wp), static_cast<int>(lp));
         return 0;
     case WM_TIMER:
+        if (wp == kTimerTrayPop) {
+            KillTimer(m_hwnd, kTimerTrayPop);
+            if (m_trayPop.IsShown() && !m_trayPop.IsHovered()) m_trayPop.Hide();
+            if (onWake) onWake();
+            return 0;
+        }
         if (wp == kTimerClock) {
             UpdateClock();
             UpdateNetwork();

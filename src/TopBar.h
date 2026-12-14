@@ -12,6 +12,7 @@
 #include "Settings.h"
 #include "Spring.h"
 #include "TrayHost.h"
+#include "DockPopup.h"
 
 // Thin liquid-glass bar across the top of the primary monitor (replace mode).
 // Left: launcher + name of the app in front. Right: other apps' tray icons,
@@ -38,8 +39,8 @@ public:
     HWND Hwnd() const { return m_hwnd; }
     static constexpr float kHeight = 32.f;  // DIP
 
-    bool IsAnimating() const { return m_hwnd && m_animating; }
-    HANDLE FrameWaitHandle() const { return m_renderer.FrameWaitHandle(); }
+    bool IsAnimating() const { return m_hwnd && (m_animating || m_trayPop.IsAnimating()); }
+    HANDLE FrameWaitHandle() const { return m_animating ? m_renderer.FrameWaitHandle() : m_trayPop.FrameWaitHandle(); }
     void Tick();
 
     void SetFullscreen(bool on) {
@@ -76,7 +77,12 @@ public:
 private:
     enum class Part { None, Launcher, App, Tray, Network, Volume, Battery, Clock, Privacy, Pulse, Desktop, Weather };
     static constexpr int kTrayOverflow = -2;  // Part::Tray index of the "»" button
-    int m_trayHidden = 0;                     // tray icons the notch covers (the first ones)
+    int m_trayHidden = 0;
+    DockPopup m_trayPop;            // bottom pill: the "^" hidden-icons grid (made on first use)
+    bool m_trayPopMade = false;
+    Gpu* m_gpu = nullptr;
+    HINSTANCE m_instance = nullptr;
+    std::vector<TrayIcon> m_trayPopIcons;  // what the grid shows, by index                     // tray icons the notch covers (the first ones)
     void ShowTrayOverflow(POINT pt, bool right);
     struct Hit {
         Part part;

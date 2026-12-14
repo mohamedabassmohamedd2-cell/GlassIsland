@@ -5,6 +5,9 @@ A Dynamic Island and liquid-glass taskbar for Windows 11, written in native C++
 engine, and it draws 0 frames when nothing moves.
 
 ## Unreleased
+- **Hidden tray icons** (bottom pill's "^"): a small glass grid of the icons (Discord, Steam...) instead of a text list; the name shows above while you point at one. Left-click and right-click go to the app as on Windows' own tray. Right-clicking "^" still gives the text list.
+- **Notification panel**: with notifications to show, the month calendar folds into a one-line "Today" strip (weekday and date) so the list gets the room; click it for the month, and click the month's title to fold it again. With no notifications the month shows in full, as before.
+- **Control Center and the notification panel open on the screen you're on** (the one under the pointer), instead of always on the main display.
 - **Dock progress rings**: a small dial on an icon's corner while something of it is in progress. Browser downloads show on the Downloads stack; a live activity can name its app with `"app": "code.exe"` (or an AUMID) to show on that app's icon. The ring turns one step per update, so it adds no animation of its own.
 - **Dock folder stacks**: right-click a pinned app → "Add to new folder" or "Add to <folder>". The folder tile shows its first four apps; click it for a grid of all of them. Right-click the folder to take an app out or ungroup it. A folder app that is running shows on the dock by itself. Saved as `[Dock] Folders=Name>pin>pin|...`.
 - **Window previews**: a "New window" tile after the previews, and closing a window (its ✕ or a middle-click) keeps the other previews open.

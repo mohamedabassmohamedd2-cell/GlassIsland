@@ -49,7 +49,7 @@ public:
     std::function<void(const std::map<std::wstring, int>&)> onCounts;  // lower-case AUMID -> notifications
 
 private:
-    enum class Part { None, Clear, Gear, Card, Dismiss, ShowLess, CalPrev, CalNext, CalTitle };
+    enum class Part { None, Clear, Gear, Card, Dismiss, ShowLess, CalPrev, CalNext, CalTitle, CalToday };
     struct Hit {
         Part part;
         int index;
@@ -70,6 +70,10 @@ private:
     static LRESULT CALLBACK WndProc(HWND, UINT, WPARAM, LPARAM);
     LRESULT HandleMessage(UINT msg, WPARAM wp, LPARAM lp);
     void Kick();
+    // the screen the panel opens on: the one under the pointer when it opened (you clicked a
+    // bar or pill there), so a second monitor's bar opens its panel on that monitor
+    HMONITOR m_mon = nullptr;
+    HMONITOR PanelMonitor() const;
     void Layout();
     void ForceForeground();
     void Pull(bool fromStore);
@@ -111,6 +115,11 @@ private:
     std::map<std::wstring, IconPixels> m_iconPx;
     std::map<std::wstring, ComPtr<ID2D1Bitmap1>> m_iconBmp;
     int m_monthOffset = 0;
+    // With notifications to show, the month calendar folds into a one-line "Today" strip
+    // (click it for the month); without any, the month shows in full.
+    bool m_calOpen = false;
+    bool CalCompact() const { return !m_groups.empty() && !m_calOpen; }
+    void DrawToday(const D2D1_RECT_F& rc, float alpha);
 
     // layout (panel DIP)
     float m_h = 600.f, m_listTop = 0, m_listBottom = 0, m_contentH = 0;
