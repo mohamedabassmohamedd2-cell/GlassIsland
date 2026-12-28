@@ -157,6 +157,8 @@ private:
     float m_orbitX = 0.f, m_orbitBottom = 0.f;  // Orbit: where it rises from (DIP, above the Start button)
     void PlaceOrbit();  // anchors the card (where it was asked for) and fits the window to it
     void FitOrbit();
+    bool m_closingOut = false;  // Orbit: the compositor is fading it out; draw nothing meanwhile
+    void FinishClose();
     POINT m_orbitAnchor{};
     bool m_orbitPlaced = false;
     int m_orbitTab = 0;       // Orbit, field empty: 0 All, 1 Pinned, 2 Recent, 3 Tools

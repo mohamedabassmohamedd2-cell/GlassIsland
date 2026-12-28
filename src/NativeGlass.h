@@ -28,6 +28,9 @@ public:
     // Pixels, window-relative. opacity 0..1 (open / close fades).
     void SetShape(float left, float top, float width, float height, float radius, float opacity);
     void Hide();
+    // The blur's half of Renderer::Animate: the compositor slides and fades the current shape.
+    void Animate(float fromOpacity, float toOpacity, float fromY, float toY, float seconds);
+    void StopAnimation();
 
 private:
     struct Impl;

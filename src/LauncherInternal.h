@@ -12,7 +12,7 @@ namespace LauncherDetail {
 inline constexpr wchar_t kClass[] = L"GlassIsland.Launcher";
 inline constexpr UINT kMsgData = WM_APP + 50;
 inline constexpr UINT kMsgQuickLook = WM_APP + 51;  // wParam gen, lParam QuickLookContent*
-inline constexpr UINT_PTR kTimerCaret = 1, kTimerFiles = 2;
+inline constexpr UINT_PTR kTimerCaret = 1, kTimerFiles = 2, kTimerHide = 3;
 
 // Layout, in DIP. The panel sits inside a transparent margin that holds its shadow.
 inline constexpr float kW = 720.f, kH = 640.f, kM = 40.f, kR = 28.f;

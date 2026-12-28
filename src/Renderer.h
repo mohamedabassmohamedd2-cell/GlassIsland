@@ -42,6 +42,10 @@ public:
     void EndDrawAndPresent();
 
     HANDLE FrameWaitHandle() const { return m_frameWait; }  // vsync pacing
+    // Entrance / exit run by the compositor: the frame already drawn (and its blur) fades and
+    // slides (pixels) on DWM's own thread, so a busy UI thread cannot make it stutter.
+    void Animate(float fromOpacity, float toOpacity, float fromY, float toY, float seconds);
+    void ResetMotion();  // fully visible, in place
     // Non-blocking: a frame the compositor isn't ready for is dropped instead of stalling the UI
     // thread every window shares; the owner keeps animating while Dropped() so the next vsync redraws.
     void SetNonBlocking(bool on) { m_nonBlocking = on; }
@@ -76,6 +80,7 @@ private:
     ComPtr<IDCompositionDevice> m_dcomp;
     ComPtr<IDCompositionTarget> m_dcompTarget;
     ComPtr<IDCompositionVisual> m_visual;
+    ComPtr<IDCompositionEffectGroup> m_effect;  // opacity of the whole surface
 
     ComPtr<ID3D11VertexShader> m_vs;
     ComPtr<ID3D11PixelShader> m_ps;

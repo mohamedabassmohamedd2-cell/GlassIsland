@@ -119,6 +119,29 @@ void NativeGlass::SetShape(float left, float top, float width, float height, flo
     m->l = left, m->t = top, m->w = width, m->h = height, m->r = radius, m->a = opacity;
 }
 
+void NativeGlass::Animate(float fromOpacity, float toOpacity, float fromY, float toY, float seconds) {
+    if (!m->sprite || m->w <= 0.f) return;
+    const auto ease = g_comp.CreateCubicBezierEasingFunction({0.33f, 1.f}, {0.68f, 1.f});
+    const winrt::Windows::Foundation::TimeSpan time{static_cast<long long>(seconds * 1e7f)};  // 100 ns units
+    auto offset = g_comp.CreateVector3KeyFrameAnimation();
+    offset.InsertKeyFrame(0.f, {m->l, m->t + fromY, 0.f});
+    offset.InsertKeyFrame(1.f, {m->l, m->t + toY, 0.f}, ease);
+    offset.Duration(time);
+    auto opacity = g_comp.CreateScalarKeyFrameAnimation();
+    opacity.InsertKeyFrame(0.f, fromOpacity);
+    opacity.InsertKeyFrame(1.f, toOpacity, ease);
+    opacity.Duration(time);
+    m->sprite.StartAnimation(L"Offset", offset);
+    m->sprite.StartAnimation(L"Opacity", opacity);
+}
+
+void NativeGlass::StopAnimation() {
+    if (!m->sprite) return;
+    m->sprite.StopAnimation(L"Offset");
+    m->sprite.StopAnimation(L"Opacity");
+    m->l = m->t = m->a = -1;  // the next SetShape writes them again
+}
+
 void NativeGlass::Hide() {
     if (m->sprite && m->shown) {
         m->sprite.IsVisible(false);

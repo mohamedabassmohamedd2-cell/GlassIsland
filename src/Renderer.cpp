@@ -150,6 +150,7 @@ bool Renderer::CreateTargets() {
 }
 
 void Renderer::ReleaseResources() {
+    m_effect.Reset();
     if (m_ctx) m_ctx->SetTarget(nullptr);
     if (m_gpu && m_gpu->Context()) m_gpu->Context()->OMSetRenderTargets(0, nullptr, nullptr);
     m_target.Reset();
@@ -231,6 +232,38 @@ void Renderer::DrawGlass(const GlassParams& params, ID3D11ShaderResourceView* ba
     ID3D11ShaderResourceView* none = nullptr;
     ctx->PSSetShaderResources(0, 1, &none);
     ctx->OMSetRenderTargets(0, nullptr, nullptr);
+}
+
+void Renderer::Animate(float fromOpacity, float toOpacity, float fromY, float toY, float seconds) {
+    if (!m_dcomp || !m_visual || seconds <= 0.f) return;
+    if (!m_effect) {
+        if (FAILED(m_dcomp->CreateEffectGroup(&m_effect))) return;
+        m_visual->SetEffect(m_effect.Get());
+    }
+    // ease-out cubic: from + d * (3u - 3u^2 + u^3), u = t / seconds
+    const auto curve = [&](float from, float to) {
+        ComPtr<IDCompositionAnimation> a;
+        if (SUCCEEDED(m_dcomp->CreateAnimation(&a))) {
+            const float d = to - from, t = seconds;
+            a->AddCubic(0.0, from, 3.f * d / t, -3.f * d / (t * t), d / (t * t * t));
+            a->End(t, to);
+        }
+        return a;
+    };
+    const auto opacity = curve(fromOpacity, toOpacity), y = curve(fromY, toY);
+    if (!opacity || !y) return;
+    m_effect->SetOpacity(opacity.Get());
+    m_visual->SetOffsetY(y.Get());
+    m_dcomp->Commit();
+    m_native.Animate(fromOpacity, toOpacity, fromY, toY, seconds);
+}
+
+void Renderer::ResetMotion() {
+    if (!m_effect) return;  // never animated
+    m_effect->SetOpacity(1.f);
+    m_visual->SetOffsetY(0.f);
+    m_dcomp->Commit();
+    m_native.StopAnimation();
 }
 
 ID2D1DeviceContext* Renderer::BeginDraw(float dpi, bool clear) {

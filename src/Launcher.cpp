@@ -529,13 +529,24 @@ void Launcher::Open() {
         m_data.RequestApps();
         m_appsAt = GetTickCount();
     }
-    if (MotionReduced()) m_open.SetImmediate(1.f);
+    // Orbit: drawn once fully open, then the compositor runs the entrance
+    KillTimer(m_hwnd, kTimerHide);
+    m_closingOut = false;
+    const bool compositor = Orbit() && !MotionReduced();
+    const bool rising = m_open.target != 1.f;
+    if (!compositor) m_renderer.ResetMotion();
+    if (MotionReduced() || compositor) m_open.SetImmediate(1.f);
     else m_open.target = 1.f;
     m_caretOn = true;
     m_blinks = 0, SetTimer(m_hwnd, kTimerCaret, 530, nullptr);
     ShowWindow(m_hwnd, SW_SHOW);
     ForceForeground();
     if (!wasShown) Tick();  // first frame before DWM shows the window
+    if (compositor && rising) {
+        m_lpOpenAt.QuadPart = 0;
+        Tick();  // a reopen during the fade-out has not drawn since it closed
+        m_renderer.Animate(0.f, 1.f, 14.f * m_dpi / 96.f, 0.f, 0.17f);
+    }
     Kick();
 }
 
@@ -552,8 +563,17 @@ void Launcher::Warm() {
 
 void Launcher::Close() {
     if (!m_hwnd || m_open.target == 0.f) return;
-    if (MotionReduced()) m_open.SetImmediate(0.f);
-    else m_open.target = 0.f;
+    if (Orbit() && !MotionReduced() && IsWindowVisible(m_hwnd)) {
+        m_open.SetImmediate(0.f);
+        m_closingOut = true;
+        m_tapDown = false;
+        m_renderer.Animate(1.f, 0.f, 0.f, 14.f * m_dpi / 96.f, 0.12f);
+        SetTimer(m_hwnd, kTimerHide, 130, nullptr);
+    } else if (MotionReduced()) {
+        m_open.SetImmediate(0.f);
+    } else {
+        m_open.target = 0.f;
+    }
     CloseQuickLook();
     KillTimer(m_hwnd, kTimerCaret);
     KillTimer(m_hwnd, kTimerFiles);
@@ -1172,8 +1192,24 @@ void Launcher::RunPower(int cmd) {
 
 // =============================================================== frame
 
+void Launcher::FinishClose() {
+    KillTimer(m_hwnd, kTimerHide);
+    m_closingOut = false;
+    m_open.Snap();
+    m_animating = false;
+    ShowWindow(m_hwnd, SW_HIDE);
+    m_backdrop->SetActive(m_bdTarget, false);
+    m_hoverPart = Part::None;
+    m_hlA.SetImmediate(0.f);
+    if (onIdle) onIdle();
+}
+
 void Launcher::Tick() {
     if (!m_hwnd) {
+        m_animating = false;
+        return;
+    }
+    if (m_closingOut) {
         m_animating = false;
         return;
     }
@@ -1200,13 +1236,7 @@ void Launcher::Tick() {
         else m_lpOpenAt.QuadPart = 0;
     }
     if (m_open.target == 0.f && m_open.value < 0.02f) {  // closed: hide and stop paying for it
-        m_open.Snap();
-        m_animating = false;
-        ShowWindow(m_hwnd, SW_HIDE);
-        m_backdrop->SetActive(m_bdTarget, false);
-        m_hoverPart = Part::None;
-        m_hlA.SetImmediate(0.f);
-        if (onIdle) onIdle();
+        FinishClose();
         return;
     }
     if (settled) {
@@ -1784,7 +1814,9 @@ LRESULT Launcher::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_TIMER:
-        if (wp == kTimerCaret) {
+        if (wp == kTimerHide) {
+            FinishClose();
+        } else if (wp == kTimerCaret) {
             m_caretOn = !m_caretOn;
             if (++m_blinks >= 16 && m_caretOn) KillTimer(m_hwnd, kTimerCaret);  // like Windows: stop blinking when idle
             Kick();
