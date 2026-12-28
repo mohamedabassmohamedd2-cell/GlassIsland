@@ -1,4 +1,8 @@
 #include "Renderer.h"
+
+#include <map>
+
+#include "FrameClock.h"
 #include "Theme.h"
 #include "Log.h"
 #include <algorithm>
@@ -7,6 +11,43 @@
 #include "GlassVS.h"
 
 Renderer::~Renderer() { ReleaseResources(); }
+
+namespace {
+// [Debug] FrameLog: the frame recorder. Per surface size, how the frames actually reached the
+// compositor: an animation that skips refreshes shows here as missed frames. UI thread only.
+struct FrameRun {
+    LONGLONG last = 0;
+    unsigned shown = 0, missed = 0, dropped = 0;
+    double worst = 0;
+};
+std::map<std::pair<UINT, UINT>, FrameRun> g_runs;
+
+void RecordFrame(UINT w, UINT h, bool dropped) {
+    FrameRun& r = g_runs[{w, h}];
+    if (dropped) {
+        ++r.dropped;
+        return;
+    }
+    LARGE_INTEGER now, f;
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&f);
+    const double gap = r.last ? (now.QuadPart - r.last) * 1000.0 / f.QuadPart : 0.0;
+    r.last = now.QuadPart;
+    ++r.shown;
+    if (gap <= 0.0 || gap > 100.0) return;  // the first frame of a new animation
+    const double period = FrameClock::PeriodMs();
+    if (gap > period * 1.5) r.missed += static_cast<unsigned>(gap / period + 0.5) - 1;
+    r.worst = std::max(r.worst, gap);
+}
+}  // namespace
+
+void Renderer::LogFrameStats() {
+    for (auto& [size, r] : g_runs)
+        if (r.shown > 3)
+            Log(L"  frames %ux%u: %u shown, %u missed, %u dropped, worst %.1f ms", size.first, size.second, r.shown, r.missed,
+                r.dropped, r.worst);
+    g_runs.clear();
+}
 
 bool Renderer::Init(Gpu* gpu, HWND hwnd, UINT width, UINT height) {
     m_gpu = gpu;
@@ -224,6 +265,7 @@ void Renderer::EndDrawAndPresent() {
         }
     }
     if (s_trace) {
+        RecordFrame(m_width, m_height, m_dropped);
         QueryPerformanceCounter(&t2);
         QueryPerformanceFrequency(&f);
         const double draw = (t1.QuadPart - t0.QuadPart) * 1000.0 / f.QuadPart, present = (t2.QuadPart - t1.QuadPart) * 1000.0 / f.QuadPart;

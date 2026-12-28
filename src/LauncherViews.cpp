@@ -274,15 +274,15 @@ constexpr wchar_t kChipGlyphs[] = {0xE71D, 0xE8B7, 0xE713, 0xE90F, 0xE774};
 //   body     a 4 x 4 grid of pinned tiles and "Recent & Shortcuts", or the results, or All apps
 //   bar      Power, Sleep, Lock, Settings and "Show all apps"
 // The height never changes while it is open, so the field never jumps as you type.
-constexpr float kOrbitW = 420.f, kOrbitPad = 16.f, kOrbitR = 16.f, kOrbitHeadH = 40.f, kOrbitChipH = 28.f,
-                kOrbitTileH = 72.f, kOrbitGap = 8.f, kOrbitBarH = 48.f, kOrbitRecentRowH = 44.f;
-constexpr int kOrbitCols = 4, kOrbitMaxRows = 9;
-constexpr float kOrbitHeadT = kOrbitPad, kOrbitChipT = kOrbitHeadT + kOrbitHeadH + 12.f,
-                kOrbitBodyT = kOrbitChipT + kOrbitChipH + 12.f,
-                kOrbitGridH = 4 * kOrbitTileH + 3 * kOrbitGap,
-                kOrbitRecentH = 34.f + 3 * kOrbitRecentRowH + 4.f,
-                kOrbitBodyB = kOrbitBodyT + kOrbitGridH + 12.f + kOrbitRecentH,
-                kOrbitBarT = kOrbitBodyB + 12.f, kOrbitH = kOrbitBarT + kOrbitBarH + kOrbitPad;
+constexpr float kOrbitW = 384.f, kOrbitPad = 12.f, kOrbitR = 16.f, kOrbitHeadH = 36.f, kOrbitChipH = 26.f,
+                kOrbitTileH = 62.f, kOrbitGap = 6.f, kOrbitBarH = 42.f, kOrbitRecentRowH = 38.f;
+constexpr int kOrbitCols = 4, kOrbitGridRows = 3, kOrbitMaxRows = 6;
+constexpr float kOrbitHeadT = kOrbitPad, kOrbitChipT = kOrbitHeadT + kOrbitHeadH + 8.f,
+                kOrbitBodyT = kOrbitChipT + kOrbitChipH + 8.f,
+                kOrbitGridH = kOrbitGridRows * kOrbitTileH + (kOrbitGridRows - 1) * kOrbitGap,
+                kOrbitRecentH = 30.f + 3 * kOrbitRecentRowH + 4.f,
+                kOrbitBodyB = kOrbitBodyT + kOrbitGridH + 8.f + kOrbitRecentH,
+                kOrbitBarT = kOrbitBodyB + 8.f, kOrbitH = kOrbitBarT + kOrbitBarH + kOrbitPad;
 // All apps, in place of the chips and body: a title row and an A-Z list
 constexpr float kOrbitAllTitleH = 44.f, kOrbitAllSecH = 30.f, kOrbitAllCellH = 64.f, kOrbitAllRailW = 18.f;
 constexpr int kOrbitAllCols = 4;
@@ -367,9 +367,12 @@ OrbitAllLayout LayoutOrbitAll(const std::vector<AppEntry>& apps) {
 }
 }  // namespace
 
+// Orbit lives on a window the size of its card, not on a full-screen surface: a frame is about a
+// seventh of the pixels. A click anywhere else deactivates it, which closes it.
+constexpr float kOrbitMargin = 24.f;  // room for the rise on open and close
+
 void Launcher::PlaceOrbit() {
     // under the mouse when it came from the taskbar, else centred at the bottom of the screen
-    const float s = m_dpi / 96.f;
     MONITORINFO mi{sizeof(mi)};
     GetMonitorInfoW(MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY), &mi);
     POINT pt{};
@@ -378,8 +381,36 @@ void Launcher::PlaceOrbit() {
     APPBARDATA abd{sizeof(abd)};
     if (SHAppBarMessage(ABM_GETTASKBARPOS, &abd) && abd.uEdge == ABE_BOTTOM) bottom = std::min(bottom, abd.rc.top);
     const bool fromBar = pt.y >= bottom - 4 && pt.y <= mi.rcMonitor.bottom && pt.x >= mi.rcMonitor.left && pt.x < mi.rcMonitor.right;
-    m_orbitX = fromBar ? (pt.x - mi.rcMonitor.left) / s : m_winW / 2.f;
-    m_orbitBottom = (bottom - mi.rcMonitor.top) / s - 12.f;
+    m_orbitAnchor = {fromBar ? pt.x : (mi.rcMonitor.left + mi.rcMonitor.right) / 2,
+                     bottom - static_cast<LONG>(std::lround(12.f * m_dpi / 96.f))};
+    m_orbitPlaced = true;
+    FitOrbit();
+}
+
+void Launcher::FitOrbit() {
+    const float s = m_dpi / 96.f;
+    MONITORINFO mi{sizeof(mi)};
+    GetMonitorInfoW(MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY), &mi);
+    const int w = static_cast<int>(std::ceil((kOrbitW + 2.f * kOrbitMargin) * s));
+    const int h = static_cast<int>(std::ceil((kOrbitH + 2.f * kOrbitMargin) * s));
+    const int edge = static_cast<int>(std::lround((kOrbitMargin - 12.f) * s));  // the card keeps 12 DIP from a screen edge
+    const int x = std::clamp(static_cast<int>(m_orbitAnchor.x) - w / 2, static_cast<int>(mi.rcMonitor.left) - edge,
+                             std::max(static_cast<int>(mi.rcMonitor.left) - edge, static_cast<int>(mi.rcMonitor.right) + edge - w));
+    const int y = static_cast<int>(m_orbitAnchor.y) + static_cast<int>(std::lround(kOrbitMargin * s)) - h;
+    m_winW = m_lpW = w / s;
+    m_winH = m_lpH = h / s;
+    m_cardX = m_cardY = 0.f;
+    m_orbitX = m_winW / 2.f;
+    m_orbitBottom = m_winH - kOrbitMargin;
+    SetWindowPos(m_hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE);
+    m_renderer.Resize(static_cast<UINT>(w), static_cast<UINT>(h));
+    const RECT wr{x, y, x + w, y + h};
+    if (m_bdTarget < 0) {
+        m_bdTarget = m_backdrop->AddTarget(wr);
+        m_backdrop->SetActive(m_bdTarget, false);
+    } else {
+        m_backdrop->SetRegion(m_bdTarget, wr);
+    }
 }
 
 float Launcher::SpotTargetH() const {
@@ -394,8 +425,7 @@ float Launcher::SpotTargetH() const {
 D2D1_RECT_F Launcher::SpotPanel() const {
     if (Orbit()) {  // grows upwards from just above the taskbar
         const float h = std::max(m_spotH.value, kOrbitHeadH + 2.f * kOrbitPad);
-        const float left = std::clamp(m_orbitX - kOrbitW / 2.f, 12.f, std::max(12.f, m_lpW - kOrbitW - 12.f));
-        const float bottom = m_orbitBottom > 0.f ? m_orbitBottom : m_lpH - 60.f;
+        const float left = m_orbitX - kOrbitW / 2.f, bottom = m_orbitBottom;
         return {left, bottom - h, left + kOrbitW, bottom};
     }
     const float h = std::max(m_spotH.value, kSpotBarH);
@@ -421,14 +451,14 @@ void Launcher::BuildHitsSpot() {
         m_hits.push_back({Part::Search, 0, g.field});
         m_hits.push_back({Part::User, 0, {g.avatar.left, g.field.top, g.R, g.field.bottom}});
         {  // the bar: Power, Sleep, Lock, Settings; "Show all apps" (or Back) on the right
-            const float by = (g.bar.top + g.bar.bottom) / 2.f - 18.f;
+            const float by = (g.bar.top + g.bar.bottom) / 2.f - 17.f;
             const Part parts[] = {Part::Power, Part::PowerAct, Part::PowerAct, Part::SettingsBtn};
             const int idx[] = {0, 1, 0, 0};  // PowerAct 1 = Sleep, 0 = Lock
             for (int i = 0; i < 4; ++i) {
-                const float x = g.L + 8.f + i * 44.f;
-                m_hits.push_back({parts[i], idx[i], {x, by, x + 36.f, by + 36.f}});
+                const float x = g.L + 6.f + i * 40.f;
+                m_hits.push_back({parts[i], idx[i], {x, by, x + 34.f, by + 34.f}});
             }
-            m_hits.push_back({m_orbitAll ? Part::BackBtn : Part::Chip, 0, {g.R - 136.f, by, g.R - 6.f, by + 36.f}});
+            m_hits.push_back({m_orbitAll ? Part::BackBtn : Part::Chip, 0, {g.R - 130.f, by, g.R - 6.f, by + 34.f}});
         }
         if (m_query.empty() && m_orbitAll) {
             const float listT = g.T + kOrbitAllListT, listB = listT + kOrbitAllListH;
@@ -449,7 +479,7 @@ void Launcher::BuildHitsSpot() {
         for (int i = 0; i < 4; ++i) m_hits.push_back({Part::Category, i, g.chip[i]});
         if (m_query.empty()) {
             if (m_orbitTab <= 1) {  // pinned tiles: 4 x 4 under All, as many as fit under Pinned
-                const int cap = m_orbitTab == 0 ? 16 : 20;
+                const int cap = m_orbitTab == 0 ? kOrbitCols * kOrbitGridRows : 20;
                 int shown = 0;
                 for (int i = 0; i < static_cast<int>(m_pins.size()) && shown < cap; ++i) {
                     if (!FindApp(m_pins[i])) continue;
@@ -458,8 +488,8 @@ void Launcher::BuildHitsSpot() {
                 }
             }
             if (m_orbitTab == 0 || m_orbitTab == 2) {  // recent files: three in the card, or a full list
-                const float top = m_orbitTab == 0 ? g.body.top + kOrbitGridH + 12.f + 34.f : g.body.top + 40.f;
-                const int cap = m_orbitTab == 0 ? 3 : 9;
+                const float top = m_orbitTab == 0 ? g.body.top + kOrbitGridH + 8.f + 30.f : g.body.top + 36.f;
+                const int cap = m_orbitTab == 0 ? 3 : 8;
                 for (int i = 0; i < static_cast<int>(m_recent.size()) && i < cap; ++i)
                     m_hits.push_back({Part::Recent, i, {g.L + 6.f, top + i * kOrbitRecentRowH, g.R - 6.f, top + (i + 1) * kOrbitRecentRowH}});
             }
@@ -835,21 +865,21 @@ void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
         card(tr, 10.f, hot ? 0.10f : 0.045f, hot ? 0.14f : 0.07f);
         const float cx = Cx(tr), cy = Cy(h.rc);
         const auto at = [&](float y) { return cy + (y - cy) * k; };  // the content squashes with its tile
-        DrawIcon(L"app:" + app->id, {cx - 16.f * k, at(h.rc.top + 10.f), cx + 16.f * k, at(h.rc.top + 42.f)}, al);
-        DrawText(app->name, m_fmtLabel.Get(), {tr.left + 4.f, at(h.rc.top + 47.f), tr.right - 4.f, at(h.rc.top + 64.f)}, 0.9f * al);
+        DrawIcon(L"app:" + app->id, {cx - 14.f * k, at(h.rc.top + 8.f), cx + 14.f * k, at(h.rc.top + 36.f)}, al);
+        DrawText(app->name, m_fmtLabel.Get(), {tr.left + 3.f, at(h.rc.top + 40.f), tr.right - 3.f, at(h.rc.top + 56.f)}, 0.9f * al);
     }
     if (!shown && m_orbitTab <= 1 && !m_apps.empty())
         DrawText(L"Right-click an app in All apps to pin it here", m_fmtLabel.Get(),
-                 {g.L, g.body.top + 120.f, g.R, g.body.top + 140.f}, 0.5f * al);
+                 {g.L, g.body.top + 88.f, g.R, g.body.top + 108.f}, 0.5f * al);
 
     // Recent & Shortcuts: a card under the tiles, or the whole body in the Recent view
     if (m_orbitTab == 0 || m_orbitTab == 2) {
-        const float top = m_orbitTab == 0 ? g.body.top + kOrbitGridH + 12.f : g.body.top;
+        const float top = m_orbitTab == 0 ? g.body.top + kOrbitGridH + 8.f : g.body.top;
         int rows = 0;
         for (const Hit& h : m_hits) rows += h.part == Part::Recent ? 1 : 0;
-        const D2D1_RECT_F box{g.L, top, g.R, m_orbitTab == 0 ? g.body.bottom : top + 40.f + std::max(rows, 1) * kOrbitRecentRowH + 8.f};
+        const D2D1_RECT_F box{g.L, top, g.R, m_orbitTab == 0 ? g.body.bottom : top + 36.f + std::max(rows, 1) * kOrbitRecentRowH + 6.f};
         card(box, 12.f, 0.04f, 0.07f);
-        DrawText(m_orbitTab == 0 ? L"Recent & Shortcuts" : L"Recent", m_fmtHeader.Get(), {box.left + 14.f, top + 8.f, box.right - 14.f, top + 30.f}, 0.75f * al);
+        DrawText(m_orbitTab == 0 ? L"Recent & Shortcuts" : L"Recent", m_fmtHeader.Get(), {box.left + 12.f, top + 6.f, box.right - 12.f, top + 28.f}, 0.75f * al);
         for (const Hit& h : m_hits) {
             if (h.part != Part::Recent || h.index >= static_cast<int>(m_recent.size())) continue;
             const FileEntry& f = m_recent[h.index];
@@ -857,9 +887,9 @@ void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
                 m_solid->SetColor(White(0.08f * al));
                 m_ctx->FillRoundedRectangle(Theme::Round({squash(h.rc, Part::Recent, h.index), 8.f, 8.f}), m_solid.Get());
             }
-            DrawIcon(f.path, {h.rc.left + 8.f, h.rc.top + 8.f, h.rc.left + 36.f, h.rc.top + 36.f}, al);
-            DrawText(f.name, m_fmtTitle.Get(), {h.rc.left + 46.f, h.rc.top + 4.f, h.rc.right - 8.f, h.rc.top + 24.f}, al);
-            DrawText(f.folder, m_fmtSub.Get(), {h.rc.left + 46.f, h.rc.top + 23.f, h.rc.right - 8.f, h.rc.bottom - 2.f}, 0.5f * al);
+            DrawIcon(f.path, {h.rc.left + 8.f, h.rc.top + 7.f, h.rc.left + 32.f, h.rc.top + 31.f}, al);
+            DrawText(f.name, m_fmtTitle.Get(), {h.rc.left + 40.f, h.rc.top + 2.f, h.rc.right - 8.f, h.rc.top + 20.f}, al);
+            DrawText(f.folder, m_fmtSub.Get(), {h.rc.left + 40.f, h.rc.top + 19.f, h.rc.right - 8.f, h.rc.bottom - 1.f}, 0.5f * al);
         }
         if (!rows) DrawText(L"Nothing opened recently", m_fmtLabel.Get(), {box.left, top + 44.f, box.right, top + 66.f}, 0.45f * al);
     }

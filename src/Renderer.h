@@ -24,6 +24,7 @@ static_assert(sizeof(GlassParams) == 64, "must match the HLSL cbuffer");
 class Renderer {
 public:
     static inline bool s_trace = false;  // [Debug] FrameLog: time EndDraw / Present
+    static void LogFrameStats();         // frames shown / missed per surface since the last call
     // Native glass (v1.0): DrawGlass puts the compositor's live blur behind the shape instead of
     // sampling a captured desktop. Set by the app from [Glass] Liquid / Native.
     static inline bool s_native = false;

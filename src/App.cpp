@@ -1,3 +1,4 @@
+#include "FrameClock.h"
 #include "BackgroundTasks.h"
 #include "AppBarAsync.h"
 #include "GlassMenu.h"
@@ -480,7 +481,6 @@ bool App::Init(HINSTANCE instance) {
 int App::Run() {
     struct Anim {
         bool (*animating)(App&);
-        HANDLE (*handle)(App&);
         void (*tick)(App&);
     };
     // Stall tracer ([Debug] FrameLog=1): every message or frame that holds the UI thread for
@@ -509,31 +509,26 @@ int App::Run() {
         }
     };
     static const Anim kAnims[] = {
-        {[](App& a) { return a.m_island.IsAnimating(); }, [](App& a) { return a.m_island.FrameWaitHandle(); },
+        {[](App& a) { return a.m_island.IsAnimating(); },
          [](App& a) { a.m_island.Tick(); }},
-        {[](App& a) { return a.m_dock.IsAnimating(); }, [](App& a) { return a.m_dock.FrameWaitHandle(); },
+        {[](App& a) { return a.m_dock.IsAnimating(); },
          [](App& a) { a.m_dock.Tick(); }},
-        {[](App& a) { return a.m_bar.IsAnimating(); }, [](App& a) { return a.m_bar.FrameWaitHandle(); },
+        {[](App& a) { return a.m_bar.IsAnimating(); },
          [](App& a) { a.m_bar.Tick(); }},
-        {[](App& a) { return a.m_launcher.IsAnimating(); }, [](App& a) { return a.m_launcher.FrameWaitHandle(); },
+        {[](App& a) { return a.m_launcher.IsAnimating(); },
          [](App& a) { a.m_launcher.Tick(); }},
-        {[](App& a) { return a.m_cc.IsAnimating(); }, [](App& a) { return a.m_cc.FrameWaitHandle(); },
+        {[](App& a) { return a.m_cc.IsAnimating(); },
          [](App& a) { a.m_cc.Tick(); }},
-        {[](App& a) { return a.m_nc.IsAnimating(); }, [](App& a) { return a.m_nc.FrameWaitHandle(); },
+        {[](App& a) { return a.m_nc.IsAnimating(); },
          [](App& a) { a.m_nc.Tick(); }},
-        {[](App& a) { return a.m_pulse.IsAnimating(); }, [](App& a) { return a.m_pulse.FrameWaitHandle(); },
+        {[](App& a) { return a.m_pulse.IsAnimating(); },
          [](App& a) { a.m_pulse.Tick(); }},
-        {[](App& a) { return a.m_settingsWnd.IsAnimating(); }, [](App& a) { return a.m_settingsWnd.FrameWaitHandle(); },
+        {[](App& a) { return a.m_settingsWnd.IsAnimating(); },
          [](App& a) { a.m_settingsWnd.Tick(); }},
         {[](App& a) {
              for (auto& b : a.m_extraBars)
                  if (b->IsAnimating()) return true;
              return false;
-         },
-         [](App& a) -> HANDLE {
-             for (auto& b : a.m_extraBars)
-                 if (b->IsAnimating()) return b->FrameWaitHandle();
-             return nullptr;
          },
          [](App& a) {
              for (auto& b : a.m_extraBars)
@@ -541,6 +536,10 @@ int App::Run() {
          }},
     };
     constexpr DWORD kCount = ARRAYSIZE(kAnims);
+    FrameClock::Start();
+    struct ClockStop {
+        ~ClockStop() { FrameClock::Stop(); }
+    } clockStop;
     GlassMenu::SetBackground(
         [this] {
             for (const Anim& a : kAnims)
@@ -557,17 +556,11 @@ int App::Run() {
         bool any = false;
         for (DWORD i = 0; i < kCount; ++i) any |= (active[i] = kAnims[i].animating(*this));
         if (any) {
-            // Animating: wake on each window's vsync (frame-latency handle) OR on input.
-            HANDLE handles[kCount];
-            DWORD owner[kCount];
-            DWORD n = 0;
-            for (DWORD i = 0; i < kCount; ++i)
-                if (active[i])
-                    if (HANDLE h = kAnims[i].handle(*this)) {
-                        handles[n] = h;
-                        owner[n++] = i;
-                    }
-            const DWORD r = MsgWaitForMultipleObjectsEx(n, n ? handles : nullptr, 32, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            // Animating: one tick per compositor frame for every surface, OR wake on input. The
+            // tick event is waited on first, so a stream of messages cannot starve the frames.
+            FrameClock::Arm(true);
+            const HANDLE tick = FrameClock::TickEvent();
+            const DWORD r = MsgWaitForMultipleObjectsEx(1, &tick, 100, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             const auto tickTimed = [&](DWORD i) {
                 if (!trace) return kAnims[i].tick(*this);
                 const double t0 = nowMs();
@@ -575,14 +568,16 @@ int App::Run() {
                 const double ms = nowMs() - t0;
                 if (ms > 12.0) Log(L"Stall %.0f ms: %s frame", ms, i < std::size(kAnimNames) ? kAnimNames[i] : L"?");
             };
-            if (r < WAIT_OBJECT_0 + n) {
-                tickTimed(owner[r - WAIT_OBJECT_0]);
-            } else if (r == WAIT_TIMEOUT) {
+            if (r == WAIT_OBJECT_0 || r == WAIT_TIMEOUT) {
+                FrameClock::Advance();
                 for (DWORD i = 0; i < kCount; ++i)
                     if (active[i]) tickTimed(i);
+                FrameClock::Done();
             }
         } else {
+            FrameClock::Arm(false);
             if (m_appBarsHeld) ReleaseAppBars();  // startup done and on screen
+            if (trace) Renderer::LogFrameStats();
             // Idle: block in GetMessage. Zero CPU, zero frames.
             if (!GetMessageW(&msg, nullptr, 0, 0)) return static_cast<int>(msg.wParam);
             dispatchTimed(msg);

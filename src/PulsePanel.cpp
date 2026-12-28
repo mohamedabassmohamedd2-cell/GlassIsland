@@ -1,3 +1,4 @@
+#include "FrameClock.h"
 #include "PulsePanel.h"
 #include "L10n.h"
 #include "Theme.h"
@@ -242,7 +243,7 @@ void PulsePanel::Tick() {
         return;
     }
     LARGE_INTEGER now;
-    QueryPerformanceCounter(&now);
+    now = FrameClock::Time();
     float dt = static_cast<float>(now.QuadPart - m_last.QuadPart) / static_cast<float>(m_freq.QuadPart);
     m_last = now;
     dt = std::clamp(dt, 0.f, 1.f / 30.f) * m_settings.animationSpeed;

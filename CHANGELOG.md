@@ -5,6 +5,8 @@ A Dynamic Island and liquid-glass taskbar for Windows 11, written in native C++
 engine, and it draws 0 frames when nothing moves.
 
 ## Unreleased
+- **Smoother animation**: one clock that follows the screen drives every surface, and motion is timed to when each frame is shown; the Start menu draws on a window the size of its card instead of the whole screen; the island's window is reshaped once per change rather than every frame. `tools/bench-frames.ps1` measures frames shown and missed per surface.
+- **Start menu (Orbit), smaller**: narrower and shorter card (384 wide), 4 x 3 pinned tiles over three recent files.
 - **Smoother launches**: starting an app from the Start menu or the Dock no longer freezes GlassIsland for 40+ ms; the shell call runs on a background thread (`ShellAsync`), so the card keeps animating closed.
 - **Haptic press**: Start menu tiles, chips and buttons squash while held and spring back just past full size on release; Quick settings tiles do the same, and a switch gives a small pop as it turns on or off.
 - **Start menu (Orbit), redesigned**: the search field sits at the top with your account picture and the time beside it; chips switch between All, Pinned, Recent and Tools (while typing they become search scopes: All, Files, Settings, Web); pinned apps show as a 4 x 4 grid of glass tiles over a "Recent & Shortcuts" card; a bar along the bottom holds Power, Sleep, Lock, Settings and "Show all apps". The card keeps one height while open, so the field no longer moves as you type.

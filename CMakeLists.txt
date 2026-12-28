@@ -81,6 +81,7 @@ add_executable(GlassIsland WIN32
   src/L10n.cpp
   src/Settings.cpp
   src/ShellAsync.cpp
+  src/FrameClock.cpp
   src/Tray.cpp
   src/Startup.cpp
   src/Shell.cpp

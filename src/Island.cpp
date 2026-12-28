@@ -1,3 +1,4 @@
+#include "FrameClock.h"
 #include "Island.h"
 #include "L10n.h"
 #include "TopEdge.h"
@@ -714,7 +715,7 @@ const float* Island::MediaTint() const { return m_hasTint ? m_artTint : m_settin
 
 void Island::Tick() {
     LARGE_INTEGER now;
-    QueryPerformanceCounter(&now);
+    now = FrameClock::Time();
     float dt = static_cast<float>(now.QuadPart - m_last.QuadPart) / static_cast<float>(m_freq.QuadPart);
     m_last = now;
     dt = std::clamp(dt, 0.f, 1.f / 30.f);  // never "teleport" after a stall
@@ -762,7 +763,13 @@ void Island::PublishEdges() {
 void Island::UpdateRegion() {
     const float s = m_dpi / 96.f;
     const float cx = kCanvasW / 2;
-    const float w = std::max(m_w.value, 1.f), h = std::max(m_h.value, 1.f);
+    // While it morphs, cover where it is AND where it is going (plus room for a bounce), so the
+    // window is reshaped once per change of target instead of on every frame: each reshape is a
+    // round trip to the desktop compositor. It tightens to the exact shape when it comes to rest.
+    const bool moving = !m_w.Settled() || !m_h.Settled();
+    const float slack = moving ? 24.f : 0.f;
+    const float w = std::max(moving ? std::max(m_w.value, m_w.target) + slack : m_w.value, 1.f);
+    const float h = std::max(moving ? std::max(m_h.value, m_h.target) + slack : m_h.value, 1.f);
     const float side = kPad + (Notch() ? kShoulderMax : 0.f);
     RECT r{static_cast<LONG>(std::floor((cx - w / 2 - side) * s)), 0,
            static_cast<LONG>(std::ceil((cx + w / 2 + side) * s)),

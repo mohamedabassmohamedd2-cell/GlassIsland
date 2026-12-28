@@ -1,3 +1,4 @@
+#include "FrameClock.h"
 #include "GlassMenu.h"
 #include "Launcher.h"
 #include "ShellAsync.h"
@@ -415,6 +416,11 @@ void Launcher::Layout() {
     m_iconPx = iconPx;
     MONITORINFO mi{sizeof(mi)};
     GetMonitorInfoW(MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY), &mi);
+    if (Orbit()) {
+        if (m_orbitPlaced) FitOrbit();
+        else PlaceOrbit();
+        return;
+    }
     if (Lp()) {  // Launchpad and Spotlight use a full-screen transparent input surface
         const int w = mi.rcMonitor.right - mi.rcMonitor.left, h = mi.rcMonitor.bottom - mi.rcMonitor.top;
         m_winW = w / s;
@@ -851,7 +857,7 @@ void Launcher::RebuildResults() {
                         m_results.begin() + static_cast<std::ptrdiff_t>(before), m_results.end());
         }
     }
-    if (Orbit() && m_results.size() > 7) m_results.erase(m_results.begin() + 7, m_results.end());  // Orbit shows a short list: what it shows is what you can pick
+    if (Orbit() && m_results.size() > 6) m_results.erase(m_results.begin() + 6, m_results.end());  // Orbit shows a short list: what it shows is what you can pick
     m_sel = m_results.empty() ? 0 : std::clamp(m_sel, 0, static_cast<int>(m_results.size()) - 1);
     m_selY.target = kTop + m_sel * kRowH;
     UpdateLivePreview();
@@ -1172,7 +1178,7 @@ void Launcher::Tick() {
         return;
     }
     LARGE_INTEGER now;
-    QueryPerformanceCounter(&now);
+    now = FrameClock::Time();
     float dt = static_cast<float>(now.QuadPart - m_last.QuadPart) / static_cast<float>(m_freq.QuadPart);
     m_last = now;
     dt = std::clamp(dt, 0.f, 1.f / 30.f) * m_settings.animationSpeed;
@@ -1357,7 +1363,8 @@ void Launcher::ActivateHit(const Hit& h) {
         const float s = m_dpi / 96.f;
         RECT wr;
         GetWindowRect(m_hwnd, &wr);
-        ShowPowerMenu({wr.left + static_cast<LONG>((kM + h.rc.right) * s), wr.top + static_cast<LONG>((kM + h.rc.top) * s)});
+        const float off = Lp() ? 0.f : kM;  // the panel sits kM inside its window
+        ShowPowerMenu({wr.left + static_cast<LONG>((off + h.rc.right) * s), wr.top + static_cast<LONG>((off + h.rc.top) * s)});
         break;
     }
     default:
@@ -1569,8 +1576,10 @@ LRESULT Launcher::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             const Hit copy = *h;
             ActivateHit(copy);
         } else if (Lp()) {
+            const D2D1_RECT_F card = SpotPanel();  // Orbit: a click on the card's own padding is not "outside"
+            const bool onCard = Orbit() && p.x >= card.left && p.x <= card.right && p.y >= card.top && p.y <= card.bottom;
             if (m_openFolder >= 0) { m_openFolder = -1; Kick(); }
-            else Close();
+            else if (!onCard) Close();
         }
         return 0;
     }

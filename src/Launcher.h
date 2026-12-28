@@ -155,7 +155,10 @@ private:
     bool Spotish() const { return m_settings.launcherStyle == 2 || m_settings.launcherStyle == 3; }
     bool Orbit() const { return m_settings.launcherStyle == 3; }
     float m_orbitX = 0.f, m_orbitBottom = 0.f;  // Orbit: where it rises from (DIP, above the Start button)
-    void PlaceOrbit();
+    void PlaceOrbit();  // anchors the card (where it was asked for) and fits the window to it
+    void FitOrbit();
+    POINT m_orbitAnchor{};
+    bool m_orbitPlaced = false;
     int m_orbitTab = 0;       // Orbit, field empty: 0 All, 1 Pinned, 2 Recent, 3 Tools
     bool m_orbitAll = false;  // Orbit: "All apps" shows as a scrolling list inside the hub
     float OrbitAllMaxScroll() const;
