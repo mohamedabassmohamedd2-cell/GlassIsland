@@ -13,6 +13,7 @@ namespace {
 constexpr wchar_t kClass[] = L"GlassIsland.ControlCenter";
 constexpr UINT kMsgSys = WM_APP + 60, kMsgQuick = WM_APP + 61;
 constexpr UINT_PTR kTimerShot = 1, kTimerConnecting = 2, kTimerCast = 3, kTimerProject = 4, kTimerMixer = 5, kTimerScan = 6;
+constexpr UINT_PTR kTimerHide = 7;
 
 constexpr float kW = 340.f, kM = 36.f, kR = 26.f, kPad = 12.f, kGap = 10.f;
 constexpr float kColW = (kW - 2 * kPad - kGap) / 2;
@@ -272,16 +273,29 @@ void ControlCenter::Open() {
         m_backdrop->SetActive(m_bdTarget, true);
         if (onWake) onWake();
     }
-    m_open.target = 1.f;
+    // drawn once fully open, then the compositor runs the entrance
+    KillTimer(m_hwnd, kTimerHide);
+    m_closingOut = false;
+    const bool rising = m_open.target != 1.f;
+    m_open.SetImmediate(1.f);
     ShowWindow(m_hwnd, SW_SHOW);
     ForceForeground();
-    if (!wasShown) Tick();
+    if (rising) {
+        Tick();
+        m_renderer.Animate(true, 0.f, (m_bottom ? 14.f : -14.f) * m_dpi / 96.f, 0.17f / std::max(0.25f, m_settings.animationSpeed));
+    }
     Kick();
 }
 
 void ControlCenter::Close() {
     if (!m_hwnd || m_open.target == 0.f) return;
-    m_open.target = 0.f;
+    m_open.SetImmediate(0.f);
+    if (IsWindowVisible(m_hwnd)) {
+        m_closingOut = true;
+        const float seconds = 0.12f / std::max(0.25f, m_settings.animationSpeed);
+        m_renderer.Animate(false, 0.f, (m_bottom ? 14.f : -14.f) * m_dpi / 96.f, seconds);
+        SetTimer(m_hwnd, kTimerHide, static_cast<UINT>(seconds * 1000.f) + 10, nullptr);
+    }
     m_closedAt = GetTickCount64();
     UpdateHover(nullptr);
     if (m_drag != Part::None) ReleaseCapture();
@@ -637,8 +651,23 @@ void ControlCenter::Activate(Part part, int index) {
 
 // ---------------------------------------------------------------- frame
 
+void ControlCenter::FinishClose() {
+    KillTimer(m_hwnd, kTimerHide);
+    m_closingOut = false;
+    m_open.Snap();
+    m_animating = false;
+    ShowWindow(m_hwnd, SW_HIDE);
+    m_backdrop->SetActive(m_bdTarget, false);
+    m_art.Reset();
+    if (onIdle) onIdle();
+}
+
 void ControlCenter::Tick() {
     if (!m_hwnd) {
+        m_animating = false;
+        return;
+    }
+    if (m_closingOut) {
         m_animating = false;
         return;
     }
@@ -658,12 +687,7 @@ void ControlCenter::Tick() {
         settled = settled && sp.Settled();
     }
     if (m_open.target == 0.f && m_open.value < 0.02f) {
-        m_open.Snap();
-        m_animating = false;
-        ShowWindow(m_hwnd, SW_HIDE);
-        m_backdrop->SetActive(m_bdTarget, false);
-        m_art.Reset();
-        if (onIdle) onIdle();
+        FinishClose();
         return;
     }
     if (settled) {
@@ -1383,6 +1407,10 @@ LRESULT ControlCenter::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     case WM_TIMER:
+        if (wp == kTimerHide) {
+            FinishClose();
+            return 0;
+        }
         if (wp == kTimerScan) {
             KillTimer(m_hwnd, kTimerScan);
             BuildHits();

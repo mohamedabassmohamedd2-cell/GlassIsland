@@ -159,6 +159,8 @@ private:
     D2D1_RECT_F m_rcConn{}, m_rcHot{}, m_rcPlane{}, m_rcDark{}, m_rcFocus{}, m_rcShot{}, m_rcNight{}, m_rcPower{}, m_rcMic{}, m_rcCast{}, m_rcProject{}, m_rcDisplay{}, m_rcSound{}, m_rcMedia{}, m_rcFoot{};
 
     // motion
+    bool m_closingOut = false;  // the compositor is fading it out; draw nothing meanwhile
+    void FinishClose();
     Spring m_open, m_expand, m_volFill, m_brightFill, m_press;
     std::map<int, Spring> m_onSp;  // per toggle: on/off fades its colour and slides its knob
     float OnAnim(Part part, bool on);

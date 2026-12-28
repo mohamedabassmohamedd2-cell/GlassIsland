@@ -234,7 +234,7 @@ void Renderer::DrawGlass(const GlassParams& params, ID3D11ShaderResourceView* ba
     ctx->OMSetRenderTargets(0, nullptr, nullptr);
 }
 
-void Renderer::Animate(float fromOpacity, float toOpacity, float fromY, float toY, float seconds) {
+void Renderer::Animate(bool in, float dx, float dy, float seconds) {
     if (!m_dcomp || !m_visual || seconds <= 0.f) return;
     if (!m_effect) {
         if (FAILED(m_dcomp->CreateEffectGroup(&m_effect))) return;
@@ -250,17 +250,20 @@ void Renderer::Animate(float fromOpacity, float toOpacity, float fromY, float to
         }
         return a;
     };
-    const auto opacity = curve(fromOpacity, toOpacity), y = curve(fromY, toY);
-    if (!opacity || !y) return;
+    const float fx = in ? dx : 0.f, tx = in ? 0.f : dx, fy = in ? dy : 0.f, ty = in ? 0.f : dy;
+    const auto opacity = curve(in ? 0.f : 1.f, in ? 1.f : 0.f), x = curve(fx, tx), y = curve(fy, ty);
+    if (!opacity || !x || !y) return;
     m_effect->SetOpacity(opacity.Get());
+    m_visual->SetOffsetX(x.Get());
     m_visual->SetOffsetY(y.Get());
     m_dcomp->Commit();
-    m_native.Animate(fromOpacity, toOpacity, fromY, toY, seconds);
+    m_native.Animate(in ? 0.f : 1.f, in ? 1.f : 0.f, fx, fy, tx, ty, seconds);
 }
 
 void Renderer::ResetMotion() {
     if (!m_effect) return;  // never animated
     m_effect->SetOpacity(1.f);
+    m_visual->SetOffsetX(0.f);
     m_visual->SetOffsetY(0.f);
     m_dcomp->Commit();
     m_native.StopAnimation();

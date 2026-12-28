@@ -138,6 +138,8 @@ private:
     void DrawUpNext(const D2D1_RECT_F& rc, float a);
 
     // motion
+    bool m_closingOut = false;  // the compositor is fading it out; draw nothing meanwhile
+    void FinishClose();
     Spring m_open, m_scroll, m_press;
     int m_hoverRow = -1, m_pressRow = -1;
     Part m_downPart = Part::None;

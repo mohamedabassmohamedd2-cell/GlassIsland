@@ -43,8 +43,9 @@ public:
 
     HANDLE FrameWaitHandle() const { return m_frameWait; }  // vsync pacing
     // Entrance / exit run by the compositor: the frame already drawn (and its blur) fades and
-    // slides (pixels) on DWM's own thread, so a busy UI thread cannot make it stutter.
-    void Animate(float fromOpacity, float toOpacity, float fromY, float toY, float seconds);
+    // slides on DWM's own thread, so a busy UI thread cannot make it stutter. In: from the
+    // offset (pixels) to rest; out: from rest to the offset.
+    void Animate(bool in, float dx, float dy, float seconds);
     void ResetMotion();  // fully visible, in place
     // Non-blocking: a frame the compositor isn't ready for is dropped instead of stalling the UI
     // thread every window shares; the owner keeps animating while Dropped() so the next vsync redraws.

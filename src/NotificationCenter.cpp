@@ -14,6 +14,7 @@ namespace {
 constexpr wchar_t kClass[] = L"GlassIsland.NotificationCenter";
 constexpr UINT kMsgStore = WM_APP + 70, kMsgWarm = WM_APP + 71;
 constexpr UINT_PTR kTimerRefresh = 1;
+constexpr UINT_PTR kTimerHide = 2;
 
 constexpr float kW = 360.f, kM = 36.f, kR = 26.f, kPad = 12.f, kCardR = 18.f, kGapY = 8.f;
 constexpr float kCalH = 236.f, kTodayH = 52.f;
@@ -213,17 +214,30 @@ void NotificationCenter::Open() {
         m_backdrop->SetActive(m_bdTarget, true);
         if (onWake) onWake();
     }
-    m_open.target = 1.f;
+    // drawn once fully open, then the compositor runs the entrance
+    KillTimer(m_hwnd, kTimerHide);
+    m_closingOut = false;
+    const bool rising = m_open.target != 1.f;
+    m_open.SetImmediate(1.f);
     ShowWindow(m_hwnd, SW_SHOW);
     ForceForeground();
     SetTimer(m_hwnd, kTimerRefresh, 30000, nullptr);  // "5m ago" stays true
-    if (!wasShown) Tick();
+    if (rising) {
+        Tick();
+        m_renderer.Animate(true, 28.f * m_dpi / 96.f, 0.f, 0.17f / std::max(0.25f, m_settings.animationSpeed));
+    }
     Kick();
 }
 
 void NotificationCenter::Close() {
     if (!m_hwnd || m_open.target == 0.f) return;
-    m_open.target = 0.f;
+    m_open.SetImmediate(0.f);
+    if (IsWindowVisible(m_hwnd)) {
+        m_closingOut = true;
+        const float seconds = 0.12f / std::max(0.25f, m_settings.animationSpeed);
+        m_renderer.Animate(false, 28.f * m_dpi / 96.f, 0.f, seconds);
+        SetTimer(m_hwnd, kTimerHide, static_cast<UINT>(seconds * 1000.f) + 10, nullptr);
+    }
     KillTimer(m_hwnd, kTimerRefresh);
     Kick();
 }
@@ -421,8 +435,23 @@ void NotificationCenter::Activate(Part part, int index) {
 
 // ---------------------------------------------------------------- frame
 
+void NotificationCenter::FinishClose() {
+    KillTimer(m_hwnd, kTimerHide);
+    m_closingOut = false;
+    m_open.Snap();
+    m_animating = false;
+    ShowWindow(m_hwnd, SW_HIDE);
+    m_backdrop->SetActive(m_bdTarget, false);
+    m_iconBmp.clear();
+    if (onIdle) onIdle();
+}
+
 void NotificationCenter::Tick() {
     if (!m_hwnd) {
+        m_animating = false;
+        return;
+    }
+    if (m_closingOut) {
         m_animating = false;
         return;
     }
@@ -438,12 +467,7 @@ void NotificationCenter::Tick() {
         settled = settled && sp->Settled();
     }
     if (m_open.target == 0.f && m_open.value < 0.02f) {
-        m_open.Snap();
-        m_animating = false;
-        ShowWindow(m_hwnd, SW_HIDE);
-        m_backdrop->SetActive(m_bdTarget, false);
-        m_iconBmp.clear();
-        if (onIdle) onIdle();
+        FinishClose();
         return;
     }
     if (settled) {
@@ -952,6 +976,10 @@ LRESULT NotificationCenter::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     case WM_TIMER:
+        if (wp == kTimerHide) {
+            FinishClose();
+            return 0;
+        }
         if (wp == kTimerRefresh) Kick();
         return 0;
     case WM_DPICHANGED:

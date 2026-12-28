@@ -545,7 +545,7 @@ void Launcher::Open() {
     if (compositor && rising) {
         m_lpOpenAt.QuadPart = 0;
         Tick();  // a reopen during the fade-out has not drawn since it closed
-        m_renderer.Animate(0.f, 1.f, 14.f * m_dpi / 96.f, 0.f, 0.17f);
+        m_renderer.Animate(true, 0.f, 14.f * m_dpi / 96.f, 0.17f / std::max(0.25f, m_settings.animationSpeed));
     }
     Kick();
 }
@@ -567,7 +567,7 @@ void Launcher::Close() {
         m_open.SetImmediate(0.f);
         m_closingOut = true;
         m_tapDown = false;
-        m_renderer.Animate(1.f, 0.f, 0.f, 14.f * m_dpi / 96.f, 0.12f);
+        m_renderer.Animate(false, 0.f, 14.f * m_dpi / 96.f, 0.12f / std::max(0.25f, m_settings.animationSpeed));
         SetTimer(m_hwnd, kTimerHide, 130, nullptr);
     } else if (MotionReduced()) {
         m_open.SetImmediate(0.f);
