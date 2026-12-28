@@ -24,7 +24,7 @@
 #include <dbt.h>
 
 namespace {
-enum : UINT { ID_SHOW = 100, ID_STARTUP, ID_EDIT, ID_RELOAD, ID_EXIT, ID_LIQUID, ID_SCREENSHOTS, ID_DOCK, ID_SETTINGS, ID_REPLACE,
+enum : UINT { ID_SHOW = 100, ID_STARTUP, ID_EDIT, ID_RELOAD, ID_EXIT, ID_SCREENSHOTS, ID_SETTINGS,
               ID_LEAVE_SAFE };
 constexpr int kHotkeyRescue = 1;  // Ctrl+Shift+Win+T: bring the Windows taskbar back
 constexpr int kHotkeyText = 2, kHotkeyColor = 3;  // Win+Shift+T / Win+Shift+C (if nothing else has them)
@@ -897,11 +897,6 @@ void App::ReleaseAppBars() {
     m_warmStep = 0;
     SetTimer(m_host, kTimerWarm, 1500, nullptr);  // once settled, prepare the panels in the background
     AppBarAsync::Release();
-    // first start (no settings.ini yet), or --wizard: the three setup questions
-    if (m_settings.firstRun || wcsstr(GetCommandLineW(), L"--wizard")) {
-        m_settings.firstRun = false;
-        m_settingsWnd.OpenWizard(m_instance, &m_settings, &m_gpu);
-    }
     std::wstring dump;
     const bool crashed = Crash::PreviousCrash(dump);
     if (crashed) Log(L"Recovered from a crash%s%s", dump.empty() ? L"" : L"; dump: ", dump.c_str());
@@ -971,10 +966,6 @@ void App::ShowMenu(POINT pt) {
     }
     AppendMenuW(menu, MF_STRING, ID_SHOW, L"Show island");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING | (m_settings.dockEnabled ? MF_CHECKED : 0), ID_DOCK, L"Glass dock");
-    AppendMenuW(menu, MF_STRING | (m_settings.replaceTaskbar ? MF_CHECKED : 0), ID_REPLACE,
-                L"Replace Windows taskbar\tCtrl+Shift+Win+T restores");
-    AppendMenuW(menu, MF_STRING | (m_settings.liquid ? MF_CHECKED : 0), ID_LIQUID, L"Liquid glass");
     AppendMenuW(menu, MF_STRING | (m_settings.visibleInScreenshots ? MF_CHECKED : 0) | (m_settings.liquid || m_settings.nativeGlass ? 0 : MF_GRAYED),
                 ID_SCREENSHOTS, L"Show in screenshots");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -996,25 +987,9 @@ void App::ShowMenu(POINT pt) {
     case ID_STARTUP:
         Startup::SetEnabled(!Startup::IsEnabled());
         break;
-    case ID_LIQUID:
-        m_settings.liquid = !m_settings.liquid;
-        IniWrite(L"Glass", L"Liquid", m_settings.liquid ? L"1" : L"0", m_settings.path.c_str());
-        ApplySettings();
-        break;
     case ID_SCREENSHOTS:
         m_settings.visibleInScreenshots = !m_settings.visibleInScreenshots;
         IniWrite(L"Glass", L"VisibleInScreenshots", m_settings.visibleInScreenshots ? L"1" : L"0",
-                                   m_settings.path.c_str());
-        ApplySettings();
-        break;
-    case ID_DOCK:
-        m_settings.dockEnabled = !m_settings.dockEnabled;
-        IniWrite(L"Dock", L"Enabled", m_settings.dockEnabled ? L"1" : L"0", m_settings.path.c_str());
-        ApplySettings();
-        break;
-    case ID_REPLACE:
-        m_settings.replaceTaskbar = !m_settings.replaceTaskbar;
-        IniWrite(L"Shell", L"ReplaceTaskbar", m_settings.replaceTaskbar ? L"1" : L"0",
                                    m_settings.path.c_str());
         ApplySettings();
         break;
@@ -1248,8 +1223,7 @@ LRESULT App::HandleHost(UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         if (wp == kHotkeyRescue && m_settings.replaceTaskbar) {
-            m_settings.replaceTaskbar = false;
-            IniWrite(L"Shell", L"ReplaceTaskbar", L"0", m_settings.path.c_str());
+            m_settings.replaceTaskbar = false;  // for now only: the next start replaces it again
             ApplySettings();
         }
         return 0;

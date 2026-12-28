@@ -309,6 +309,23 @@ bool Settings::LoadValues() {
         GetPrivateProfileStringW(L"General", L"LanguageCode", L"", code, 32, path.c_str());
         languageCode = code;
     }
+    // One design. Older files, and the presets and style pickers that used to be here, could put
+    // any of these back to another look, or bring Windows' taskbar back beside ours.
+    look = 0;
+    corners = 2;
+    hairlines = true;
+    islandStyle = 1;
+    islandLook = 1;
+    islandEffects = 0;
+    barStyle = 0;
+    barPosition = 1;
+    dockEnabled = true;
+    dockStyle = 1;
+    launcherStyle = 3;
+    liquid = false;
+    nativeGlass = true;
+    replaceTaskbar = true;
+    taskbarButtons = true;
     if (s_safeMode) {  // after a crash loop: nothing that hooks, replaces or shades
         replaceTaskbar = false;
         launcherWinKey = ccWinA = ncWinN = taskbarButtons = false;

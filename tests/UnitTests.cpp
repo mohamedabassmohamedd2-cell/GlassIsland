@@ -74,22 +74,15 @@ void TestSettingsIni() {
     Check(settings.accent[0] == 1.f && settings.accent[1] == 0.f && settings.accent[2] > 0.49f,
           "parse accent color");
     Check(settings.islandSize == 2 && settings.theme == 2 && settings.weatherUnits == 2, "clamp settings choices");
-    Check(!settings.showMedia && !settings.dockEnabled && settings.replaceTaskbar, "parse settings booleans");
+    Check(!settings.showMedia && settings.dockEnabled && settings.replaceTaskbar, "parse settings booleans; the dock is always on");
     Check(settings.dockIconSize == 72.f && settings.dockMagnify == 1.f, "clamp dock settings");
     Check(settings.reactiveBars, "missing setting uses default");
-    Check(!settings.hairlines, "hairline edges are opt-in");
-    wchar_t hair[8]{};
-    GetPrivateProfileStringW(L"Appearance", L"Hairlines", L"", hair, ARRAYSIZE(hair), file);
-    Check(std::wstring(hair) == L"0", "hairline default written for older files");
-    WritePrivateProfileStringW(L"Appearance", L"Hairlines", L"1", file);
+    Check(settings.hairlines && settings.corners == 2 && settings.look == 0 && settings.islandEffects == 0,
+          "one design: hairlines, soft corners, calm");
     WritePrivateProfileStringW(L"Appearance", L"Corners", L"0", file);
-    Settings sharp;
-    Check(sharp.LoadFromFile(file) && sharp.hairlines && sharp.corners == 0, "Sharp look settings load");
-    Check(sharp.look == 0, "Fluent look is opt-in");
     WritePrivateProfileStringW(L"Appearance", L"Look", L"7", file);
     Settings fluent;
-    Check(fluent.LoadFromFile(file) && fluent.look == 1, "look choice is clamped");
-    Check(fluent.islandEffects == 1, "island effects stay full by default");
+    Check(fluent.LoadFromFile(file) && fluent.corners == 2 && fluent.look == 0, "an older look setting cannot change it");
     wchar_t effects[8]{};
     GetPrivateProfileStringW(L"Island", L"Effects", L"", effects, ARRAYSIZE(effects), file);
     Check(std::wstring(effects) == L"1", "island effects default written for older files");
@@ -100,7 +93,7 @@ void TestSettingsIni() {
     WritePrivateProfileStringW(L"Launcher", L"Style", L"9", file);
     Settings orbit;
     Check(orbit.LoadFromFile(file) && orbit.launcherStyle == 3, "launcher style is clamped to Orbit");
-    Check(orbit.barPosition == 0 && !BarAtBottom(orbit), "status pill stays top-right by default");
+    Check(orbit.barPosition == 1 && BarAtBottom(orbit), "status pill is at the bottom right");
     WritePrivateProfileStringW(L"TopBar", L"Position", L"1", file);
     WritePrivateProfileStringW(L"TopBar", L"Style", L"0", file);
     Settings split;
@@ -109,11 +102,11 @@ void TestSettingsIni() {
     Check(!BarAtBottom(split), "a full-width bar never goes to the bottom");
     split.dockIconSize = 32.f;
     Check(BottomRowDip(split) == 66.f, "bottom row = dock height plus gaps");
-    Check(split.dockStyle == 0, "classic dock by default");
+    Check(split.dockStyle == 1 && split.dockEnabled && split.replaceTaskbar, "Fluent dock replaces the taskbar");
     Check(split.dockSearch, "dock Search button on by default");
     Check(split.islandMonitor == 0 && split.focusAllow.empty(), "island on the main display, no Focus allow-list by default");
     Check(split.islandIdle == 0, "island rests empty by default (Smart is opt-in)");
-    {  // Settings rows that only apply with other choices
+    {  // the design is fixed: nothing in Settings switches to another one
         auto field = [](const wchar_t* label, int tab) -> const SettingsCatalog::Field* {
             for (int i = 0; i < SettingsCatalog::kFieldCount; ++i)
                 if (SettingsCatalog::kFields[i].tab == tab && SettingsCatalog::kFields[i].label &&
@@ -121,21 +114,11 @@ void TestSettingsIni() {
                     return &SettingsCatalog::kFields[i];
             return nullptr;
         };
-        const auto* refraction = field(L"Refraction", 0);
-        const auto* magnify = field(L"Magnification", 3);
-        const auto* grid = field(L"Launchpad grid", 4);
-        Settings v;
-        v.liquid = false;
-        Check(refraction && refraction->shown && !refraction->shown(v), "Refraction hidden without liquid glass");
-        v.liquid = true;
-        Check(refraction && refraction->shown(v), "Refraction shown with liquid glass");
-        v.dockStyle = 1;
-        Check(magnify && magnify->shown && !magnify->shown(v), "Magnification hidden for the Fluent dock");
-        v.launcherStyle = 3;
-        Check(grid && grid->shown && !grid->shown(v), "Launchpad grid hidden for Orbit");
+        Check(!field(L"Launcher style", 4) && !field(L"Look", 3) && !field(L"Quick looks", 1) && !field(L"Presets", 6),
+              "no option offers another design");
         int pictures = 0;
         for (int i = 0; i < SettingsCatalog::kFieldCount; ++i) pictures += SettingsCatalog::kFields[i].picture > 0;
-        Check(pictures == 4, "four choices drawn as pictures");
+        Check(pictures == 0, "no style pickers left");
     }
     WritePrivateProfileStringW(L"Dock", L"Style", L"5", file);
     Settings fluentDock;
