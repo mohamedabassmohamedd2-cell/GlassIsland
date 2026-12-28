@@ -75,6 +75,9 @@ private:
     float m_dpi = 96.f, m_w = 0, m_h = 0;
     bool m_animating = false, m_tracking = false, m_hovered = false, m_files = false;
     LARGE_INTEGER m_freq{}, m_last{};
+    bool m_closingOut = false;  // the compositor is fading a grid out; draw nothing meanwhile
+    void Appear(bool wasShown);
+    void FinishHide();
     Spring m_open;
     std::vector<Cell> m_cells;
     std::wstring m_title, m_folder;

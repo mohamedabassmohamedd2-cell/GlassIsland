@@ -9,6 +9,7 @@
 #include <cmath>
 
 namespace {
+constexpr UINT_PTR kTimerFade = 1;
 constexpr wchar_t kClass[] = L"GlassIsland.DockPopup";
 constexpr float kM = 24.f, kR = 20.f, kPad = 12.f, kGap = 10.f;
 constexpr float kThumbW = 220.f, kThumbH = 136.f, kTitleH = 26.f;
@@ -133,6 +134,9 @@ void DockPopup::ShowWindows(const std::vector<HWND>& windows, int anchorX, int b
     Place(w, 2 * kPad + kThumbH + kTitleH - 4.f, anchorX, bottomY);
     for (Cell& c : m_cells)
         if (!c.minimized) DwmRegisterThumbnail(m_hwnd, c.hwnd, &c.thumb);
+    KillTimer(m_hwnd, kTimerFade);
+    m_closingOut = false;
+    m_renderer.ResetMotion();
     if (!wasShown) m_open.SetImmediate(0.f);
     m_open.target = 1.f;
     ShowWindow(m_hwnd, SW_SHOWNOACTIVATE);
@@ -201,10 +205,7 @@ void DockPopup::ShowGrid(const std::vector<std::pair<std::wstring, std::wstring>
     }
     const int rows = std::max(1, (n + kFileCols - 1) / kFileCols);
     Place(2 * kPad + kFileCols * kFileW, kHeadH + rows * kFileH + FootH(), anchorX, bottomY);
-    if (!wasShown) m_open.SetImmediate(0.f);
-    m_open.target = 1.f;
-    ShowWindow(m_hwnd, SW_SHOWNOACTIVATE);
-    Kick();
+    Appear(wasShown);
 }
 
 void DockPopup::ShowIcons(const std::vector<std::pair<std::wstring, ComPtr<IWICBitmapSource>>>& icons, int anchorX,
@@ -235,15 +236,33 @@ void DockPopup::ShowIcons(const std::vector<std::pair<std::wstring, ComPtr<IWICB
     }
     const int cols = std::min(n, kCols), rows = (n + kCols - 1) / kCols;
     Place(2 * kPad + std::max(cols, 4) * kCell, kHead + rows * kCell + kPad, anchorX, bottomY);
-    if (!wasShown) m_open.SetImmediate(0.f);
-    m_open.target = 1.f;
+    Appear(wasShown);
+}
+
+void DockPopup::Appear(bool wasShown) {
+    KillTimer(m_hwnd, kTimerFade);
+    m_closingOut = false;
+    const bool rising = !wasShown || m_open.target != 1.f;
+    m_open.SetImmediate(1.f);
     ShowWindow(m_hwnd, SW_SHOWNOACTIVATE);
     Kick();
+    if (rising) {
+        Tick();  // the frame the compositor brings in
+        m_renderer.Animate(true, 0.f, 10.f * m_dpi / 96.f, 0.15f / std::max(0.25f, m_settings.animationSpeed));
+    }
 }
 
 void DockPopup::Hide() {
     if (!m_hwnd || m_open.target == 0.f) return;
-    m_open.target = 0.f;
+    if ((m_files || m_iconMode) && IsWindowVisible(m_hwnd)) {
+        m_open.SetImmediate(0.f);
+        m_closingOut = true;
+        const float seconds = 0.1f / std::max(0.25f, m_settings.animationSpeed);
+        m_renderer.Animate(false, 0.f, 10.f * m_dpi / 96.f, seconds);
+        SetTimer(m_hwnd, kTimerFade, static_cast<UINT>(seconds * 1000.f) + 10, nullptr);
+    } else {
+        m_open.target = 0.f;
+    }
     Kick();
 }
 
@@ -271,8 +290,25 @@ void DockPopup::UpdateThumbs() {
     }
 }
 
+void DockPopup::FinishHide() {
+    KillTimer(m_hwnd, kTimerFade);
+    m_closingOut = false;
+    m_open.Snap();
+    m_animating = false;
+    ClearThumbs();
+    m_cells.clear();
+    m_iconBmp.clear();
+    ShowWindow(m_hwnd, SW_HIDE);
+    m_hovered = false;
+    if (onHidden) onHidden();
+}
+
 void DockPopup::Tick() {
     if (!m_hwnd) {
+        m_animating = false;
+        return;
+    }
+    if (m_closingOut) {
         m_animating = false;
         return;
     }
@@ -285,14 +321,7 @@ void DockPopup::Tick() {
     const bool settled = m_open.Settled();
     if (settled) m_open.Snap();
     if (m_open.target == 0.f && m_open.value < 0.03f) {
-        m_open.Snap();
-        m_animating = false;
-        ClearThumbs();
-        m_cells.clear();
-        m_iconBmp.clear();
-        ShowWindow(m_hwnd, SW_HIDE);
-        m_hovered = false;
-        if (onHidden) onHidden();
+        FinishHide();
         return;
     }
     UpdateThumbs();
@@ -513,6 +542,9 @@ LRESULT DockPopup::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
     const float s = m_dpi / 96.f;
     auto pt = [&] { return D2D1::Point2F(GET_X_LPARAM(lp) / s - kM, GET_Y_LPARAM(lp) / s - kM); };
     switch (msg) {
+    case WM_TIMER:
+        if (wp == kTimerFade) FinishHide();
+        return 0;
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
     case WM_MOUSEMOVE: {

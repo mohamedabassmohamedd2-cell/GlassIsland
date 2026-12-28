@@ -31,7 +31,8 @@ constexpr UINT kMsgAppBar = WM_APP + 30;
 constexpr UINT kMsgIcon = WM_APP + 31;   // lParam: IconResult* from the icon thread
 constexpr UINT kMsgTrash = WM_APP + 34;  // wParam: recycle bin has items
 constexpr UINT_PTR kTimerScan = 1, kTimerHide = 2, kTimerCover = 3, kTimerPreview = 4, kTimerPreviewHide = 5, kTimerPins = 6,
-                    kTimerVolume = 7, kTimerReveal = 8;
+                    kTimerVolume = 7, kTimerReveal = 8,
+                    kTimerSlide = 9;
 constexpr UINT kMsgPins = WM_APP + 33;
 const wchar_t kRecycleBin[] = L"::{645FF040-5081-101B-9F08-00AA002F954E}";
 constexpr float kPi = 3.14159265f;
@@ -234,8 +235,42 @@ void Dock::UpdateShown() {
         m_showA.target = t;
         m_lastRgn = {};
         if (want && onWake) onWake();
+        Slide(want);
+    }
+}
+
+void Dock::Slide(bool in) {
+    KillTimer(m_hwnd, kTimerSlide);
+    m_slidingOut = false;
+    const float dist = (BodyH() + kMargin + 16.f) * m_dpi / 96.f;
+    const float speed = std::max(0.25f, m_settings.animationSpeed);
+    if (!IsWindowVisible(m_hwnd)) {  // nothing to animate: just be where it should be
+        m_showA.SetImmediate(m_showA.target);
+        m_renderer.ResetMotion();
+        Kick();
+        return;
+    }
+    if (in) {
+        m_showA.SetImmediate(1.f);
+        Kick();
+        Tick();  // the frame the compositor slides in
+        m_renderer.Animate(true, 0.f, dist, 0.2f / speed);
+    } else {
+        m_slidingOut = true;
+        const float seconds = 0.16f / speed;
+        m_renderer.Animate(false, 0.f, dist, seconds);
+        SetTimer(m_hwnd, kTimerSlide, static_cast<UINT>(seconds * 1000.f) + 10, nullptr);
         Kick();
     }
+}
+
+void Dock::SlideDone() {
+    KillTimer(m_hwnd, kTimerSlide);
+    if (!m_slidingOut) return;
+    m_slidingOut = false;
+    m_showA.SetImmediate(0.f);  // drawn below the edge; the surface stays faded out until it slides back
+    m_lastRgn = {};
+    Kick();
 }
 
 void Dock::CheckCovered() {
@@ -1570,7 +1605,7 @@ void Dock::TickDock() {
     step(m_sepA);
     step(m_tipA);
     step(m_tipX);
-    step(m_showA);
+    if (!m_slidingOut) step(m_showA);
 
     // drop running apps that finished fading out
     const auto gone = std::remove_if(m_items.begin(), m_items.end(), [this](const std::unique_ptr<Item>& it) {
@@ -1602,7 +1637,7 @@ void Dock::TickDock() {
         m_sepA.Snap();
         m_tipA.Snap();
         m_tipX.Snap();
-        m_showA.Snap();
+        if (!m_slidingOut) m_showA.Snap();
     }
 
     ComputeRendered(t);
@@ -1741,6 +1776,10 @@ LRESULT Dock::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_TIMER:
+        if (wp == kTimerSlide) {
+            SlideDone();
+            return 0;
+        }
         switch (wp) {
         case kTimerScan:
             Rescan();

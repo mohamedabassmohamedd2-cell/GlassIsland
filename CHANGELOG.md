@@ -5,6 +5,7 @@ A Dynamic Island and liquid-glass taskbar for Windows 11, written in native C++
 engine, and it draws 0 frames when nothing moves.
 
 ## Unreleased
+- **Dock auto-hide and its folder, file and tray grids run on Windows' compositor** as well. Window previews keep the previous animation because their live thumbnails are drawn separately by Windows.
 - **Quick settings and notifications open/close run by Windows' compositor** as well: Quick settings rises from the bar it opens from, notifications slide in from the right edge.
 - **Start menu open/close run by Windows' compositor**: the card is drawn once and faded and slid by DWM, so a busy app thread cannot make it stutter.
 - **Smoother animation**: one clock that follows the screen drives every surface, and motion is timed to when each frame is shown; the Start menu draws on a window the size of its card instead of the whole screen; the island's window is reshaped once per change rather than every frame. `tools/bench-frames.ps1` measures frames shown and missed per surface.

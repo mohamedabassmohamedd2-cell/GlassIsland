@@ -87,6 +87,9 @@ private:
     void RegisterAppBar(bool on);
     void ApplyVisibility();
     void TickDock();
+    bool m_slidingOut = false;  // the compositor is sliding it away; m_showA stays 1 until it lands
+    void Slide(bool in);
+    void SlideDone();
     void UpdateShown();      // auto-hide: slide in / out
     void CheckCovered();     // "hide when covered": does the active window overlap the dock?
     void AddStacks();        // Downloads + Recycle Bin
