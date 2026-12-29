@@ -4,6 +4,7 @@
 #include "GlassMenu.h"
 #include "SysControls.h"
 #include "App.h"
+#include "Studio.h"
 #include "ActivityActions.h"
 #include "L10n.h"
 #include "Theme.h"
@@ -370,6 +371,9 @@ bool App::Init(HINSTANCE instance) {
     m_cc.onFocus = [this](bool on) { SetFocusMode(on); };
     m_cc.onTool = [this](int t) { StartTool(t); };
     m_launcher.onTool = [this](int t) { StartTool(t); };
+    Studio::Init(instance);
+    Studio::SetPlayer({[this] { return m_media.Get(); }, [this] { m_media.PlayPause(); }, [this] { m_media.Next(); },
+                       [this] { m_media.Previous(); }});
     m_launcher.onClipboard = [this] { m_island.OpenTab(1); };
     m_launcher.clipsFor = [this] {
         std::vector<Launcher::ClipItem> out;

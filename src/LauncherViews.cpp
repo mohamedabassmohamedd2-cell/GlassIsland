@@ -496,8 +496,8 @@ void Launcher::BuildHitsSpot() {
                     m_hits.push_back({Part::Recent, i, {g.L + 6.f, top + i * kOrbitRecentRowH, g.R - 6.f, top + (i + 1) * kOrbitRecentRowH}});
             }
             if (m_orbitTab == 3) {  // tools: four big tiles
-                const float w = (g.R - g.L - kOrbitGap) / 2.f, h = 96.f;
-                for (int i = 0; i < 4; ++i) {
+                const float w = (g.R - g.L - kOrbitGap) / 2.f, h = 82.f;
+                for (int i = 0; i < 8; ++i) {
                     const float x = g.L + (i % 2) * (w + kOrbitGap), y = g.body.top + (i / 2) * (h + kOrbitGap);
                     m_hits.push_back({Part::Tool, i, {x, y, x + w, y + h}});
                 }
@@ -930,16 +930,17 @@ void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
     }
 
     if (m_orbitTab == 3) {  // tools: a big glyph over its name
-        static const wchar_t* const kTools[] = {L"Text Extractor", L"Color Picker", L"Clipboard", L"Windows Settings"};
-        static const wchar_t kToolGlyph[] = {0xE8A9, 0xE790, 0xE77F, 0xE713};
+        static const wchar_t* const kTools[] = {L"Text Extractor", L"Color Picker", L"Clipboard",      L"Windows Settings",
+                                              L"Teleprompter",   L"Camera Mirror", L"Listening Room", L"Record Screen"};
+        static const wchar_t kToolGlyph[] = {0xE8A9, 0xE790, 0xE77F, 0xE713, 0xE8BD, 0xE722, 0xE8D6, 0xE714};
         for (const Hit& h : m_hits) {
-            if (h.part != Part::Tool || h.index < 0 || h.index > 3) continue;
+            if (h.part != Part::Tool || h.index < 0 || h.index > 7) continue;
             const bool hot = hovered(Part::Tool, h.index);
             const D2D1_RECT_F tr = squash(h.rc, Part::Tool, h.index);
             card(tr, 12.f, 0.045f, 0.07f);
             if (hot) mark(tr, 12.f, 0.22f);
-            DrawGlyph(kToolGlyph[h.index], m_fmtGlyphBig.Get(), {tr.left, tr.top + 16.f, tr.right, tr.top + 50.f}, 0.9f * al);
-            DrawText(kTools[h.index], m_fmtLabel.Get(), {tr.left + 6.f, tr.top + 56.f, tr.right - 6.f, tr.top + 76.f}, 0.9f * al);
+            DrawGlyph(kToolGlyph[h.index], m_fmtGlyphBig.Get(), {tr.left, tr.top + 10.f, tr.right, tr.top + 44.f}, 0.9f * al);
+            DrawText(kTools[h.index], m_fmtLabel.Get(), {tr.left + 6.f, tr.top + 50.f, tr.right - 6.f, tr.top + 70.f}, 0.9f * al);
         }
     }
     m_ctx->SetTransform(still);

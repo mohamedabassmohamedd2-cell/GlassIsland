@@ -808,6 +808,10 @@ void Launcher::RebuildResults() {
         {L"Text Extractor", L"tools text extractor ocr extract text copy text from screen grab text", L"Copy text from anywhere on screen",
          0xE8E9, 0},
         {L"Color Picker", L"tools color picker colour picker eyedropper pick color hex", L"Copy a colour from the screen", 0xE790, 1},
+        {L"Teleprompter", L"tools teleprompter script prompter read", L"Scrolls the copied text under your camera", 0xE8BD, 2},
+        {L"Camera Mirror", L"tools camera mirror webcam preview look", L"See yourself before a call", 0xE722, 3},
+        {L"Listening Room", L"tools listening room music lyrics fullscreen visualizer karaoke", L"The song, its cover and lyrics, full screen", 0xE8D6, 4},
+        {L"Record Screen", L"tools record screen video capture recording", L"Windows' screen recorder, with sound", 0xE714, 5},
     };
     std::vector<Result> tools;
     if (scope == Scope::All) for (const ToolEntry& t : kTools) {
@@ -1381,7 +1385,10 @@ void Launcher::ActivateHit(const Hit& h) {
         LpGoPage(h.index);
         break;
     case Part::Tool:
-        if (h.index <= 1) {
+        if (h.index >= 4) {  // teleprompter, mirror, listening room, record
+            Close();
+            if (onTool) onTool(h.index - 2);
+        } else if (h.index <= 1) {
             if (onTool) onTool(h.index);  // Text Extractor, Color Picker
         } else if (h.index == 2) {
             Close();

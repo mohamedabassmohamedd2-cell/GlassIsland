@@ -1,4 +1,5 @@
 #include "App.h"
+#include "Studio.h"
 #include "Secret.h"
 #include "SysControls.h"
 #include "L10n.h"
@@ -189,6 +190,20 @@ void App::UpdateExtraBars() {
 }
 
 void App::StartTool(int tool) {
+    if (tool == 2) return Studio::ToggleTeleprompter();
+    if (tool == 3) return Studio::ToggleMirror();
+    if (tool == 4) return Studio::ToggleListeningRoom();
+    if (tool == 5) {  // Win+Shift+R: the Snipping Tool's screen recorder
+        const WORD keys[] = {VK_LWIN, VK_SHIFT, 'R'};
+        INPUT in[6]{};
+        for (int i = 0; i < 3; ++i) {
+            in[i].type = in[5 - i].type = INPUT_KEYBOARD;
+            in[i].ki.wVk = in[5 - i].ki.wVk = keys[i];
+            in[5 - i].ki.dwFlags = KEYEVENTF_KEYUP;
+        }
+        SendInput(6, in, sizeof(INPUT));
+        return;
+    }
     if (m_tools.Active()) return;
     m_launcher.Close();
     m_cc.Close();
