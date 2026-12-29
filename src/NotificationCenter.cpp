@@ -215,7 +215,7 @@ void NotificationCenter::Open() {
         m_scroll.SetImmediate(0.f);
         m_expanded.clear();
         m_monthOffset = 0;
-        m_calOpen = false;
+        m_calOpen = true;  // the month is always there; its title folds it to "Today" if wanted
         POINT cur;
         m_mon = GetCursorPos(&cur) ? MonitorFromPoint(cur, MONITOR_DEFAULTTOPRIMARY) : nullptr;
         m_hoverRow = -1;
