@@ -5,7 +5,6 @@ A Dynamic Island and liquid-glass taskbar for Windows 11, written in native C++
 engine, and it draws 0 frames when nothing moves.
 
 ## Unreleased
-- **Dock and status pill always visible**, like a taskbar: maximized windows end above them. They still hide for full-screen apps and games.
 - **Start menu**: stands above the dock instead of covering it, and the dock stays up while it is open. "Show all apps" works from a search. Built-in tools no longer rank above better app matches.
 - **Start search shows every match** (it stopped at six): scroll with the wheel or the arrow keys. Programs and games that only have a desktop shortcut are listed too.
 - **One design**: the floating island, the Orbit Start menu, the Fluent dock and the bottom-right status pill, always replacing the Windows taskbar. Style pickers, presets, the first-run questions and the liquid-glass switches are gone from Settings and the tray menu; older settings files cannot switch back. Ctrl+Shift+Win+T still brings Windows' taskbar back, until the next start.
