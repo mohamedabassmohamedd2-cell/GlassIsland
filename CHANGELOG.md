@@ -5,6 +5,7 @@ A Dynamic Island and liquid-glass taskbar for Windows 11, written in native C++
 engine, and it draws 0 frames when nothing moves.
 
 ## Unreleased
+- **The same guard for right-click menus, the Activity panel and the screen picker**: another program taking the foreground closes them. `tools/stress-panels.ps1` opens and closes the panels repeatedly and reports anything left on screen or growing handle counts.
 - **Panels no longer get stuck open** after closing and reopening them quickly: they also close when another program takes the foreground.
 - **Wi-Fi and Bluetooth** each open from their own card. **Notifications** arrive one after another, a stack fans out of its top card, and cards have a larger icon.
 - **Quick settings**: Wi-Fi and Bluetooth are two separate cards.

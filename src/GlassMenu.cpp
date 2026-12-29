@@ -198,7 +198,17 @@ UINT Menu::Run(HMENU menu, UINT flags, int x, int y, HWND owner) {
     // modal loop, like TrackPopupMenu: our own frames + the app's messages
     g_open = true;
     MSG msg;
+    const HWND startedOver = GetForegroundWindow();  // normally the menu itself
     while (!m_done) {
+        // WA_INACTIVE can be lost after a quick reopen; a foreground that moves to another program closes too
+        if (const HWND fg = GetForegroundWindow(); fg && fg != startedOver) {
+            DWORD pid = 0;
+            GetWindowThreadProcessId(fg, &pid);
+            if (pid != GetCurrentProcessId()) {
+                Finish(0);
+                break;
+            }
+        }
         if (m_animating && m_immediate) {
             m_immediate = false;
             Tick();
@@ -214,7 +224,7 @@ UINT Menu::Run(HMENU menu, UINT flags, int x, int y, HWND owner) {
                 continue;
             }
         } else {
-            WaitMessage();
+            MsgWaitForMultipleObjects(0, nullptr, FALSE, 150, QS_ALLINPUT);  // wake to check the foreground
         }
         while (!m_done && PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
             if (msg.message == WM_QUIT) {

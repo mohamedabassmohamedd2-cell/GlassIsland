@@ -1198,6 +1198,8 @@ LRESULT App::HandleHost(UINT msg, WPARAM wp, LPARAM lp) {
             m_launcher.Close();
             m_cc.Close();
             m_nc.Close();
+            m_pulse.Close();
+            m_tools.Cancel();  // the picker covers the whole screen: never leave it behind
         }
         return 0;
     }

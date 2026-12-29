@@ -15,6 +15,9 @@ public:
     ~ScreenTools();
     bool Start(HINSTANCE instance, Mode mode);
     bool Active() const { return m_active; }
+    void Cancel() {
+        if (m_active) Finish();
+    }
     bool excludeFromCapture = true;  // follows [Glass] VisibleInScreenshots
     std::function<void(const std::wstring& title, const std::wstring& sub)> onResult;  // shown in the notch
 
