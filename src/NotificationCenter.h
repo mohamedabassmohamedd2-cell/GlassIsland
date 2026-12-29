@@ -153,5 +153,5 @@ private:
 
     ComPtr<ID2D1SolidColorBrush> m_solid;
     UINT m_resGen = 0xFFFFFFFF;
-    ComPtr<IDWriteTextFormat> m_fmtHeader, m_fmtTitle, m_fmtBody, m_fmtSmall, m_fmtSmallR, m_fmtGlyph, m_fmtDay;
+    ComPtr<IDWriteTextFormat> m_fmtHeader, m_fmtTitle, m_fmtBody, m_fmtSmall, m_fmtSmallR, m_fmtGlyph, m_fmtDay, m_fmtClock;
 };

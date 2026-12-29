@@ -282,7 +282,7 @@ private:
 
     ComPtr<ID2D1SolidColorBrush> m_solid;
     UINT m_resGen = 0xFFFFFFFF;
-    ComPtr<IDWriteTextFormat> m_fmtSearch, m_fmtHeader, m_fmtLabel, m_fmtTitle, m_fmtSub, m_fmtGlyph, m_fmtGlyphBig,
+    ComPtr<IDWriteTextFormat> m_fmtSearch, m_fmtHeader, m_fmtLabel, m_fmtTitle, m_fmtSub, m_fmtGlyph, m_fmtGlyphBig, m_fmtWidget,
         m_fmtLetter, m_fmtMono;
     ComPtr<IDWriteTextFormat> m_fmtOrbitTime, m_fmtOrbitName, m_fmtRail;  // Orbit: clock, app name, A-Z rail
 };

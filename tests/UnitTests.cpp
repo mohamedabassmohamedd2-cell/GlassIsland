@@ -78,12 +78,12 @@ void TestSettingsIni() {
     Check(!settings.showMedia && settings.dockEnabled && settings.replaceTaskbar, "parse settings booleans; the dock is always on");
     Check(settings.dockIconSize == 72.f && settings.dockMagnify == 1.f, "clamp dock settings");
     Check(settings.reactiveBars, "missing setting uses default");
-    Check(settings.hairlines && settings.corners == 2 && settings.look == 0 && settings.islandEffects == 0,
+    Check(settings.hairlines && settings.corners == 3 && settings.look == 0 && settings.islandEffects == 0,
           "one design: hairlines, soft corners, calm");
     WritePrivateProfileStringW(L"Appearance", L"Corners", L"0", file);
     WritePrivateProfileStringW(L"Appearance", L"Look", L"7", file);
     Settings fluent;
-    Check(fluent.LoadFromFile(file) && fluent.corners == 2 && fluent.look == 0, "an older look setting cannot change it");
+    Check(fluent.LoadFromFile(file) && fluent.corners == 3 && fluent.look == 0, "an older look setting cannot change it");
     wchar_t effects[8]{};
     GetPrivateProfileStringW(L"Island", L"Effects", L"", effects, ARRAYSIZE(effects), file);
     Check(std::wstring(effects) == L"1", "island effects default written for older files");

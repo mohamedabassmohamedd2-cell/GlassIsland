@@ -425,7 +425,7 @@ void Dock::Render(double now) {
             if (fill > 0.004f) {
                 const float base = IconSize() * a, pad = std::max(4.f, base * 0.16f);
                 const float tx = it.x, tb = bodyB - 4.f;
-                const D2D1_ROUNDED_RECT tile{{tx - base / 2 - pad, tb - base - 2.f * pad + 2.f, tx + base / 2 + pad, tb}, 6.f, 6.f};
+                const D2D1_ROUNDED_RECT tile{{tx - base / 2 - pad, tb - base - 2.f * pad + 2.f, tx + base / 2 + pad, tb}, 14.f, 14.f};
                 m_res.solid->SetColor(White(fill * a));
                 ctx->FillRoundedRectangle(Theme::Round(tile), m_res.solid.Get());
                 if (hov > 0.01f) {  // the one you are on: accent, like every other list

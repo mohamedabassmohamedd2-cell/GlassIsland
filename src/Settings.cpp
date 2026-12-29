@@ -312,10 +312,10 @@ bool Settings::LoadValues() {
     // One design. Older files, and the presets and style pickers that used to be here, could put
     // any of these back to another look, or bring Windows' taskbar back beside ours.
     look = 0;
-    corners = 2;
+    corners = 3;  // phone-like: the roundest corners
     hairlines = true;
     islandStyle = 1;
-    islandLook = 1;
+    islandLook = 0;  // black, like the Dynamic Island
     islandEffects = 0;
     barStyle = 0;
     barPosition = 1;

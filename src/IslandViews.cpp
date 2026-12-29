@@ -136,9 +136,19 @@ void Island::DrawExpClock(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float 
     L10n::DrawText(ctx, m_date, static_cast<UINT32>(wcslen(m_date)), m_fmtDate.Get(), {L, T + 76, R, T + 98},
                   m_res.solid.Get());
 
-    m_res.solid->SetColor(White(0.42f * a));
-    L10n::DrawText(ctx, m_stats, static_cast<UINT32>(wcslen(m_stats)), m_fmtSmall.Get(),
-                  {L, rc.bottom - 34, R, rc.bottom - 16}, m_res.solid.Get());
+    // the first task waits under the date, like a widget
+    if (!m_tasks.empty()) {
+        const D2D1_RECT_F tile{L - 4, rc.bottom - 74.f, R + 4, rc.bottom - 44.f};
+        m_res.solid->SetColor(White(0.09f * a));
+        ctx->FillRoundedRectangle(Theme::Round({tile, 14.f, 14.f}), m_res.solid.Get());
+        m_res.solid->SetColor(Theme::Accent(a));
+        ctx->DrawEllipse({{tile.left + 17.f, (tile.top + tile.bottom) / 2}, 6.f, 6.f}, m_res.solid.Get(), 1.6f);
+        ctx->PushAxisAlignedClip({tile.left + 32.f, tile.top, tile.right - 10.f, tile.bottom}, D2D1_ANTIALIAS_MODE_ALIASED);
+        m_res.solid->SetColor(White(0.92f * a));
+        L10n::DrawText(ctx, m_tasks[0].c_str(), static_cast<UINT32>(m_tasks[0].size()), m_fmtSmall.Get(),
+                      {tile.left + 32.f, tile.top + 7.f, tile.right + 600.f, tile.bottom}, m_res.solid.Get());
+        ctx->PopAxisAlignedClip();
+    }
 }
 
 void Island::DrawExpMedia(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float a) {

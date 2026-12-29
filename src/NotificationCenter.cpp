@@ -94,6 +94,7 @@ bool NotificationCenter::Create(HINSTANCE instance, const Settings& settings, Gp
     fmt(L"Segoe UI Variable Text", 11.5f, DWRITE_FONT_WEIGHT_NORMAL, R, false, m_fmtSmallR);
     fmt(L"Segoe Fluent Icons", 13.f, DWRITE_FONT_WEIGHT_NORMAL, C, false, m_fmtGlyph);
     fmt(L"Segoe UI Variable Text", 12.5f, DWRITE_FONT_WEIGHT_NORMAL, C, false, m_fmtDay);
+    fmt(L"Segoe UI Variable Display", 52.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, C, false, m_fmtClock);
 
     m_open.Configure(380.f, 2.f * std::sqrt(380.f) * 0.8f, 0.002f);
     m_scroll.Configure(260.f, 2.f * std::sqrt(260.f), 0.2f);
@@ -156,7 +157,7 @@ void NotificationCenter::Layout() {
     LayoutRows();
     const float tall = std::max(420.f, (mi.rcWork.bottom - mi.rcWork.top) / s - 16.f);
     const size_t nextRows = std::min<size_t>(m_next.size(), 3);
-    const float fixed = kPad + 44.f + 10.f + (m_hasWx ? 176.f + 8.f : 0.f) + (nextRows ? 34.f + 30.f * nextRows + 8.f : 0.f) +
+    const float fixed = kPad + 100.f + 10.f + (m_hasWx ? 176.f + 8.f : 0.f) + (nextRows ? 34.f + 30.f * nextRows + 8.f : 0.f) +
                         (CalCompact() ? kTodayH : kCalH) + kPad;
     m_h = std::min(tall, fixed + std::max(m_contentH, 96.f));  // 96: room for "No notifications"
     const int w = static_cast<int>(std::ceil((kW + 2 * kM) * s)), h = static_cast<int>(std::ceil((m_h + 2 * kM) * s));
@@ -180,7 +181,7 @@ void NotificationCenter::Layout() {
     m_rcNext = rows ? D2D1_RECT_F{kPad, m_rcCal.top - 8.f - (34.f + 30.f * rows), kW - kPad, m_rcCal.top - 8.f} : D2D1_RECT_F{};
     const float above = rows ? m_rcNext.top : m_rcCal.top;
     m_rcWx = m_hasWx ? D2D1_RECT_F{kPad, above - 8.f - 176.f, kW - kPad, above - 8.f} : D2D1_RECT_F{};
-    m_listTop = kPad + 44.f;
+    m_listTop = kPad + 100.f;
     m_listBottom = (m_hasWx ? m_rcWx.top : above) - 10.f;
     LayoutRows();  // the scroll limit follows the new list area
 }
@@ -858,14 +859,23 @@ void NotificationCenter::Render() {
     m_ctx->SetTransform(L10n::Local(D2D1::Matrix3x2F::Translation(left, top), kW));
 
     // header
-    Text(L"Notifications", m_fmtHeader.Get(), {kPad + 8.f, kPad + 4.f, kW - 150.f, kPad + 36.f}, White(0.95f * a));
+    {
+        SYSTEMTIME st;
+        GetLocalTime(&st);
+        wchar_t date[64]{}, clock[32]{};
+        GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &st, L"dddd, d MMMM", date, 64, nullptr);
+        GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, TIME_NOSECONDS | TIME_NOTIMEMARKER, &st, nullptr, clock, 32);
+        m_fmtDay->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        Text(date, m_fmtDay.Get(), {kPad, kPad + 14.f, kW - kPad, kPad + 32.f}, White(0.85f * a));
+        Text(clock, m_fmtClock.Get(), {kPad, kPad + 30.f, kW - kPad, kPad + 96.f}, White(0.97f * a));
+    }
     const D2D1_RECT_F gear{kW - kPad - 34.f, kPad + 6.f, kW - kPad - 4.f, kPad + 34.f};
     const wchar_t g = kGGear;
     m_solid->SetColor(White(0.75f * a));
     L10n::DrawText(m_ctx, &g, 1, m_fmtGlyph.Get(), gear, m_solid.Get());
     m_hits.push_back({Part::Gear, 0, gear});
     if (!m_toasts.empty()) {
-        const D2D1_RECT_F clear{kW - kPad - 112.f, kPad + 8.f, kW - kPad - 40.f, kPad + 32.f};
+        const D2D1_RECT_F clear{kPad + 4.f, kPad + 8.f, kPad + 72.f, kPad + 32.f};  // left of the date
         m_solid->SetColor(White((m_downPart == Part::Clear ? 0.2f : 0.12f) * a));
         m_ctx->FillRoundedRectangle(Theme::Round({clear, 12.f, 12.f}), m_solid.Get());
         ComPtr<IDWriteTextFormat> f = m_fmtSmall;
