@@ -86,7 +86,8 @@ private:
     void LayoutModules();
     void ForceForeground();
     void Activate(Part part, int index);
-    void SetSlider(Part part, float x);
+    void SetSlider(Part part, float x, float y);
+    void VSlider(const D2D1_RECT_F& t, float value, wchar_t glyph, float alpha);  // tall capsule, fills upward
     void Expand(bool open, Page page = Page::Sound);
     std::vector<PageRow> PageRows() const;
     const wchar_t* PageTitle() const;

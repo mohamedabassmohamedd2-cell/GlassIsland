@@ -5,6 +5,7 @@ A Dynamic Island and liquid-glass taskbar for Windows 11, written in native C++
 engine, and it draws 0 frames when nothing moves.
 
 ## Unreleased
+- **Quick settings** laid out like a phone: switches beside two tall brightness and volume sliders. **Dock**: every app icon sits on the same rounded square.
 - **Phone-inspired design**: a black island, rounder corners everywhere, a Start menu with date and time widgets, app icons on soft rounded squares and search at the bottom, and a notification panel that opens with a large clock.
 - **Now playing card** takes its colour from the album cover.
 - **Four new tools** in the Start menu: a **Teleprompter** (hidden from screen shares), a **Camera Mirror**, a full-screen **Listening Room** with cover, lyrics and a level visualizer, and **Record Screen** (opens Windows' recorder).

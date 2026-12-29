@@ -136,19 +136,32 @@ void Island::DrawExpClock(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float 
     L10n::DrawText(ctx, m_date, static_cast<UINT32>(wcslen(m_date)), m_fmtDate.Get(), {L, T + 76, R, T + 98},
                   m_res.solid.Get());
 
-    // the first task waits under the date, like a widget
-    if (!m_tasks.empty()) {
-        const D2D1_RECT_F tile{L - 4, rc.bottom - 74.f, R + 4, rc.bottom - 44.f};
-        m_res.solid->SetColor(White(0.09f * a));
-        ctx->FillRoundedRectangle(Theme::Round({tile, 14.f, 14.f}), m_res.solid.Get());
+    // two widgets beside the clock: the next task and the timer; a click opens their tab
+    const auto widget = [&](int i, const wchar_t* head, const std::wstring& body) {
+        D2D1_RECT_F w = ClockWidget(rc, i);
+        w.top += T - rc.top;
+        w.bottom += T - rc.top;
+        m_res.solid->SetColor(White(0.10f * a));
+        ctx->FillRoundedRectangle(Theme::Round({w, 18.f, 18.f}), m_res.solid.Get());
         m_res.solid->SetColor(Theme::Accent(a));
-        ctx->DrawEllipse({{tile.left + 17.f, (tile.top + tile.bottom) / 2}, 6.f, 6.f}, m_res.solid.Get(), 1.6f);
-        ctx->PushAxisAlignedClip({tile.left + 32.f, tile.top, tile.right - 10.f, tile.bottom}, D2D1_ANTIALIAS_MODE_ALIASED);
-        m_res.solid->SetColor(White(0.92f * a));
-        L10n::DrawText(ctx, m_tasks[0].c_str(), static_cast<UINT32>(m_tasks[0].size()), m_fmtSmall.Get(),
-                      {tile.left + 32.f, tile.top + 7.f, tile.right + 600.f, tile.bottom}, m_res.solid.Get());
+        L10n::DrawText(ctx, head, static_cast<UINT32>(wcslen(head)), m_fmtSmall.Get(), {w.left + 12.f, w.top + 8.f, w.right - 8.f, w.top + 26.f},
+                       m_res.solid.Get());
+        ctx->PushAxisAlignedClip({w.left + 12.f, w.top, w.right - 10.f, w.bottom}, D2D1_ANTIALIAS_MODE_ALIASED);
+        m_res.solid->SetColor(White(0.95f * a));
+        L10n::DrawText(ctx, body.c_str(), static_cast<UINT32>(body.size()), m_fmtArtist.Get(),
+                       {w.left + 12.f, w.top + 28.f, w.right + 600.f, w.bottom - 4.f}, m_res.solid.Get());
         ctx->PopAxisAlignedClip();
+    };
+    widget(0, L"Tasks", m_tasks.empty() ? std::wstring(L"Nothing to do") : m_tasks[0]);
+    wchar_t clock[24] = L"Off";
+    if (m_timerOn) {
+        const ULONGLONG secs = (TimerLeft() + 999) / 1000;
+        swprintf_s(clock, L"%llu:%02llu", secs / 60, secs % 60);
+    } else if (m_swOn || m_swHeld) {
+        const ULONGLONG ms = StopwatchMs();
+        swprintf_s(clock, L"%02llu:%02llu", ms / 60000, ms / 1000 % 60);
     }
+    widget(1, m_timerOn || !(m_swOn || m_swHeld) ? L"Timer" : L"Stopwatch", clock);
 }
 
 void Island::DrawExpMedia(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float a) {

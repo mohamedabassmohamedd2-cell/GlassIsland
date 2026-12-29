@@ -1377,6 +1377,18 @@ LRESULT Island::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         }
+        if (m_view == kExpClock && m_state == IslandState::Expanded) {
+            const D2D1_RECT_F pill = PillRect(kExpClock);
+            for (int i = 0; i < 2; ++i) {
+                const D2D1_RECT_F w = ClockWidget(pill, i);
+                if (x >= w.left && x <= w.right && y >= w.top && y <= w.bottom) {
+                    SelectTab(i == 0 ? 4 : 3);
+                    UpdateTargets();
+                    Impulse(0.35f);
+                    return 0;
+                }
+            }
+        }
         if (const int task = HitTask(x, y); task >= 0) {
             if (onTaskDone) onTaskDone(task);
             return 0;
@@ -2391,6 +2403,11 @@ void Island::SetTasks(const std::vector<std::wstring>& tasks) {
 }
 
 void Island::OpenTasks() { OpenTab(4); }
+
+D2D1_RECT_F Island::ClockWidget(const D2D1_RECT_F& pill, int i) const {
+    const float right = pill.right - 18.f, top = pill.top + 16.f + i * 64.f;
+    return {right - 168.f, top, right, top + 58.f};
+}
 
 int Island::HitTask(float x, float y) const {
     if (m_view != kTasks || m_state != IslandState::Expanded) return -1;

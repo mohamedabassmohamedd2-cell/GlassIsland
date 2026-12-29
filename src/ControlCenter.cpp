@@ -135,30 +135,35 @@ void ControlCenter::Kick() {
 
 void ControlCenter::LayoutModules() {
     float y = kPad;
-    m_rcConn = {kPad, y, kW - kPad, y + 56.f};  // Wi-Fi and Bluetooth: two capsules side by side
+    m_rcConn = {kPad, y, kW - kPad, y + 56.f};  // Wi-Fi and Bluetooth: two separate cards
     y += 56.f + kGap;
-    // a 3 x 3 grid of tiles that fill with the accent when on
-    const float tw = (kW - 2 * kPad - 2 * 8.f) / 3, th = 62.f;
-    D2D1_RECT_F* grid[9] = {&m_rcHot, &m_rcPlane, &m_rcDark, &m_rcFocus, &m_rcNight, &m_rcMic, &m_rcPower, &m_rcCast, &m_rcProject};
-    for (int i = 0; i < 9; ++i) {
-        const float x = kPad + (i % 3) * (tw + 8.f), ty = y + (i / 3) * (th + 8.f);
+    // as on a phone: a block of switches on the left, two tall sliders on the right
+    const float th = 66.f, column = 62.f, tilesRight = kW - kPad - 2.f * column - 2.f * 8.f;
+    const float tw = (tilesRight - kPad - 8.f) / 2.f;
+    D2D1_RECT_F* grid[6] = {&m_rcHot, &m_rcPlane, &m_rcDark, &m_rcFocus, &m_rcNight, &m_rcMic};
+    for (int i = 0; i < 6; ++i) {
+        const float x = kPad + (i % 2) * (tw + 8.f), ty = y + (i / 2) * (th + 8.f);
         *grid[i] = {x, ty, x + tw, ty + th};
     }
-    y += 3 * th + 2 * 8.f + kGap;
+    const float tall = 3.f * th + 2.f * 8.f;
     if (m_haveBright) {
-        m_rcDisplay = {kPad, y, kW - kPad, y + 56.f};
-        y += 56.f + 8.f;
+        m_rcDisplay = {tilesRight + 8.f, y, tilesRight + 8.f + column, y + tall};
+        m_rcSound = {kW - kPad - column, y, kW - kPad, y + tall};
     } else {
         m_rcDisplay = {};
+        m_rcSound = {tilesRight + 8.f, y, kW - kPad, y + tall};
     }
-    m_rcSound = {kPad, y, kW - kPad, y + 56.f};
-    y += 56.f + kGap;
+    y += tall + 8.f;
+    const float three = (kW - 2.f * kPad - 2.f * 8.f) / 3.f;
+    D2D1_RECT_F* row[3] = {&m_rcPower, &m_rcCast, &m_rcProject};
+    for (int i = 0; i < 3; ++i) *row[i] = {kPad + i * (three + 8.f), y, kPad + i * (three + 8.f) + three, y + 62.f};
+    y += 62.f + kGap;
     m_rcMedia = {kPad, y, kW - kPad, y + 64.f};
     y += 64.f + 6.f;
     m_rcFoot = {kPad, y, kW - kPad, y + 34.f};
     m_rcShot = {m_rcFoot.right - 142.f, m_rcFoot.top, m_rcFoot.right - 108.f, m_rcFoot.bottom};  // a footer button now
     m_h = y + 34.f + 8.f;
-    m_maxH = std::max(m_maxH, m_h + (m_haveBright ? 0.f : 64.f));
+    m_maxH = std::max(m_maxH, m_h);
 }
 
 HMONITOR ControlCenter::PanelMonitor() const {
@@ -375,7 +380,7 @@ void ControlCenter::DecodeArt(const std::vector<uint8_t>& bytes) {
 
 // ---------------------------------------------------------------- actions
 
-void ControlCenter::SetSlider(Part part, float x) {
+void ControlCenter::SetSlider(Part part, float x, float y) {
     if (part == Part::AppVol) {
         if (m_dragApp < 0 || m_dragApp >= static_cast<int>(m_apps.size())) return;
         const float v = std::clamp((x - m_dragRect.left) / std::max(1.f, m_dragRect.right - m_dragRect.left), 0.f, 1.f);
@@ -384,8 +389,7 @@ void ControlCenter::SetSlider(Part part, float x) {
         return;
     }
     const D2D1_RECT_F& m = part == Part::Volume ? m_rcSound : m_rcDisplay;
-    const float left = m.left + 12.f, right = m.right - 12.f;
-    const float v = std::clamp((x - left) / (right - left), 0.f, 1.f);
+    const float v = std::clamp((m.bottom - y) / std::max(1.f, m.bottom - m.top), 0.f, 1.f);
     if (part == Part::Volume) {
         m_volFill.target = v;
         if (onVolume) onVolume(v);
@@ -774,6 +778,23 @@ void ControlCenter::Slider(const D2D1_RECT_F& t, float value, wchar_t glyph, flo
     if (glyph) Glyph(glyph, m_fmtGlyph.Get(), {t.left - 26.f, t.top, t.left - 4.f, t.bottom}, White(0.7f * alpha));
 }
 
+void ControlCenter::VSlider(const D2D1_RECT_F& t, float value, wchar_t glyph, float alpha) {
+    const float v = std::clamp(value, 0.f, 1.f), r = std::min(24.f, (t.right - t.left) / 2.f);
+    m_solid->SetColor(White(0.10f * alpha));
+    m_ctx->FillRoundedRectangle(Theme::Round({t, r, r}), m_solid.Get());
+    const float level = t.bottom - (t.bottom - t.top) * v;
+    m_ctx->PushAxisAlignedClip({t.left, level, t.right, t.bottom}, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    m_solid->SetColor(D2D1::ColorF(1.f, 1.f, 1.f, 0.92f * alpha));
+    m_ctx->FillRoundedRectangle(Theme::Round({t, r, r}), m_solid.Get());
+    m_ctx->PopAxisAlignedClip();
+    // the icon turns dark once the fill reaches it
+    const bool under = level < t.bottom - 26.f;
+    Glyph(glyph, m_fmtGlyph.Get(), {t.left, t.bottom - 40.f, t.right, t.bottom - 12.f},
+          under ? D2D1_COLOR_F{0.12f, 0.12f, 0.15f, alpha} : White(0.85f * alpha));
+    m_solid->SetColor(White(0.08f * alpha));
+    m_ctx->DrawRoundedRectangle(Theme::Round({{t.left + 0.5f, t.top + 0.5f, t.right - 0.5f, t.bottom - 0.5f}, r, r}), m_solid.Get(), 1.f);
+}
+
 void ControlCenter::DrawSwitch(Part part, const D2D1_RECT_F& rc, bool on, float alpha) {
     const float h = rc.bottom - rc.top, r = h / 2;
     const float t = OnAnim(part, on);
@@ -839,9 +860,9 @@ void ControlCenter::BuildHits() {
     m_hits.push_back({Part::Cast, 0, m_rcCast});
     m_hits.push_back({Part::Project, 0, m_rcProject});
     if (!Empty(m_rcDisplay))
-        m_hits.push_back({Part::Bright, 0, {m_rcDisplay.left, m_rcDisplay.top + 26.f, m_rcDisplay.right, m_rcDisplay.bottom}});
-    m_hits.push_back({Part::SoundMore, 0, {m_rcSound.right - 190.f, m_rcSound.top, m_rcSound.right, m_rcSound.top + 28.f}});
-    m_hits.push_back({Part::Volume, 0, {m_rcSound.left, m_rcSound.top + 26.f, m_rcSound.right, m_rcSound.bottom}});
+        m_hits.push_back({Part::Bright, 0, m_rcDisplay});
+    m_hits.push_back({Part::SoundMore, 0, {m_rcSound.left, m_rcSound.top, m_rcSound.right, m_rcSound.top + 36.f}});
+    m_hits.push_back({Part::Volume, 0, {m_rcSound.left, m_rcSound.top + 36.f, m_rcSound.right, m_rcSound.bottom}});
     if (m_media.hasSession) {
         const float cy = Cy(m_rcMedia);
         m_hits.push_back({Part::Prev, 0, {m_rcMedia.right - 114.f, cy - 18.f, m_rcMedia.right - 80.f, cy + 18.f}});
@@ -930,16 +951,12 @@ void ControlCenter::DrawConn(const D2D1_RECT_F& rc, float alpha, int only) {
 
 void ControlCenter::DrawSoundBody(const D2D1_RECT_F& r, float alpha) {
     const wchar_t g = m_muted ? kGMute : m_volume < 0.34f ? kGVol1 : m_volume < 0.67f ? kGVol2 : kGVol3;
-    Glyph(g, m_fmtGlyph.Get(), {r.left + 10.f, r.top + 6.f, r.left + 32.f, r.top + 28.f}, White(alpha * 0.85f));
-    Text(L"Sound", m_fmtTitle.Get(), {r.left + 36.f, r.top + 6.f, r.left + 100.f, r.top + 28.f}, alpha * 0.95f);
-    Text(m_muted ? std::wstring(L"Muted") : std::to_wstring(static_cast<int>(std::lround(m_volume * 100.f))) + L"%", m_fmtSub.Get(),
-         {r.left + 92.f, r.top + 8.f, r.left + 140.f, r.top + 28.f}, alpha * 0.55f);
-    std::wstring dev;
-    for (const AudioOutput& o : m_outputs)
-        if (o.id == m_defaultOutput) dev = o.name;
-    Text(dev, m_fmtSmall.Get(), {r.right - 190.f, r.top + 6.f, r.right - 30.f, r.top + 28.f}, alpha * 0.55f);
-    Glyph(kGChevron, m_fmtGlyph.Get(), {r.right - 30.f, r.top + 6.f, r.right - 10.f, r.top + 28.f}, White(alpha * 0.6f));
-    Slider({r.left + 12.f, r.top + 32.f, r.right - 12.f, r.top + 50.f}, m_volFill.value, 0, alpha);
+    VSlider(r, m_volFill.value, g, alpha);
+    // the chevron at the top opens outputs and per-app volume
+    // dark once the white fill has risen behind it
+    const bool covered = r.bottom - (r.bottom - r.top) * std::clamp(m_volFill.value, 0.f, 1.f) < r.top + 20.f;
+    Glyph(kGChevron, m_fmtGlyph.Get(), {r.left, r.top + 8.f, r.right, r.top + 30.f},
+          covered ? D2D1_COLOR_F{0.12f, 0.12f, 0.15f, alpha} : White(alpha * 0.85f));
 }
 
 void ControlCenter::DrawApps(const D2D1_RECT_F& r, float top, float bottom, float alpha) {
@@ -1104,10 +1121,7 @@ void ControlCenter::Render() {
             const int other = m_page == Page::Wifi ? 1 : 0;
             DrawConn(RadioRc(other), rest, other);
         }
-        if (m_page != Page::Sound) {
-            Module(m_rcSound, rest);
-            DrawSoundBody(m_rcSound, rest);
-        }
+        if (m_page != Page::Sound) DrawSoundBody(m_rcSound, rest);
 
         // tiles: the whole tile fills with the accent when on; the icon sits top-left, the name under it
         const bool running = m_sys.IsRunning();
@@ -1148,16 +1162,8 @@ void ControlCenter::Render() {
                  rest * (t.enabled ? 0.82f + 0.18f * on : 0.4f));
         }
 
-        // display
-        if (!Empty(m_rcDisplay)) {
-            Module(m_rcDisplay, rest);
-            const D2D1_RECT_F& d = m_rcDisplay;
-            Glyph(kGSun, m_fmtGlyph.Get(), {d.left + 10.f, d.top + 6.f, d.left + 32.f, d.top + 28.f}, White(rest * 0.85f));
-            Text(L"Display", m_fmtTitle.Get(), {d.left + 36.f, d.top + 6.f, d.left + 110.f, d.top + 28.f}, rest * 0.95f);
-            Text(std::to_wstring(static_cast<int>(std::lround(m_brightFill.value * 100.f))) + L"%", m_fmtSub.Get(),
-                 {d.left + 98.f, d.top + 8.f, d.left + 150.f, d.top + 28.f}, rest * 0.55f);
-            Slider({d.left + 12.f, d.top + 32.f, d.right - 12.f, d.top + 50.f}, m_brightFill.value, 0, rest);
-        }
+        // display: a tall capsule that fills from the bottom
+        if (!Empty(m_rcDisplay)) VSlider(m_rcDisplay, m_brightFill.value, kGSun, rest);
         // media
         Module(m_rcMedia, rest);
         {
@@ -1329,11 +1335,11 @@ LRESULT ControlCenter::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             m_dragApp = m_downIndex;
             m_dragRect = h->rc;
             SetCapture(m_hwnd);
-            SetSlider(m_drag, p.x);
+            SetSlider(m_drag, p.x, p.y);
         } else if (m_downPart == Part::Volume || m_downPart == Part::Bright) {
             m_drag = m_downPart;
             SetCapture(m_hwnd);
-            SetSlider(m_drag, p.x);
+            SetSlider(m_drag, p.x, p.y);
         } else if (m_downPart != Part::None) {
             m_pressPart = m_downPart;  // press: shrinks a little, springs back on release
             m_press.target = 1.f;
@@ -1343,7 +1349,7 @@ LRESULT ControlCenter::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_MOUSEMOVE: {
         if (m_drag != Part::None) {
-            SetSlider(m_drag, ToPanel(lp).x);
+            SetSlider(m_drag, ToPanel(lp).x, ToPanel(lp).y);
             return 0;
         }
         if (!m_tracking) {

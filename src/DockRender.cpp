@@ -446,7 +446,7 @@ void Dock::Render(double now) {
             EnsureIcon(it, ctx);
             if (IsWindowsSettings(it)) {
                 DrawSettingsIcon(ctx, rc, a);
-            } else if (it.icon && m_settings.dockTiles && it.tile == 1) {
+            } else if (it.icon && m_settings.dockTiles) {  // every app on the same rounded square
                 const float w = rc.right - rc.left, tr = w * 0.225f;
                 const D2D1_ROUNDED_RECT tile{{rc.left + w * 0.03f, rc.top + w * 0.03f, rc.right - w * 0.03f,
                                               rc.bottom - w * 0.03f}, tr, tr};
@@ -460,7 +460,7 @@ void Dock::Render(double now) {
                 m_res.gloss->SetOpacity(1.f);
                 m_res.solid->SetColor(Theme::g_light ? D2D1::ColorF(0, 0, 0, 0.08f * a) : White(0.16f * a));
                 ctx->DrawRoundedRectangle(Theme::Round(tile), m_res.solid.Get(), 0.8f);
-                const float in = w * 0.17f;
+                const float in = w * 0.10f;
                 L10n::DrawBitmap(ctx, it.icon.Get(), {rc.left + in, rc.top + in, rc.right - in, rc.bottom - in}, a,
                                 D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, nullptr, nullptr);
             } else if (it.icon) {

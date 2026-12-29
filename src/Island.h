@@ -192,6 +192,7 @@ private:
     void DrawStopwatch(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float a);
     void DrawTasks(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float a);
     int HitTask(float x, float y) const;
+    D2D1_RECT_F ClockWidget(const D2D1_RECT_F& pill, int i) const;  // 0 tasks, 1 timer
     ULONGLONG StopwatchMs() const;
     std::vector<std::wstring> m_tasks;
     int m_hoverTask = -1;
