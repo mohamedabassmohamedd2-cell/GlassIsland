@@ -29,7 +29,8 @@ public:
     void SetShape(float left, float top, float width, float height, float radius, float opacity);
     void Hide();
     // The blur's half of Renderer::Animate: the compositor slides and fades the current shape.
-    void Animate(float fromOpacity, float toOpacity, float fromX, float fromY, float toX, float toY, float seconds);
+    void Animate(bool in, float fromX, float fromY, float toX, float toY, float seconds, float scale, float peak, float turn,
+                 float ox, float oy);
     void StopAnimation();
 
 private:

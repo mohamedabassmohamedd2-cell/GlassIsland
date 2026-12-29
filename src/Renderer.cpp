@@ -151,6 +151,7 @@ bool Renderer::CreateTargets() {
 
 void Renderer::ReleaseResources() {
     m_effect.Reset();
+    m_scale.Reset();
     if (m_ctx) m_ctx->SetTarget(nullptr);
     if (m_gpu && m_gpu->Context()) m_gpu->Context()->OMSetRenderTargets(0, nullptr, nullptr);
     m_target.Reset();
@@ -234,35 +235,65 @@ void Renderer::DrawGlass(const GlassParams& params, ID3D11ShaderResourceView* ba
     ctx->OMSetRenderTargets(0, nullptr, nullptr);
 }
 
-void Renderer::Animate(bool in, float dx, float dy, float seconds) {
+namespace {
+constexpr float kOvershoot = 0.14f, kTurn = 0.62f;  // of the travel; of the time
+}
+
+void Renderer::Animate(bool in, float dx, float dy, float seconds, float scale, float ox, float oy) {
     if (!m_dcomp || !m_visual || seconds <= 0.f) return;
     if (!m_effect) {
         if (FAILED(m_dcomp->CreateEffectGroup(&m_effect))) return;
         m_visual->SetEffect(m_effect.Get());
     }
-    // ease-out cubic: from + d * (3u - 3u^2 + u^3), u = t / seconds
-    const auto curve = [&](float from, float to) {
+    if (!m_scale) {
+        if (FAILED(m_dcomp->CreateScaleTransform(&m_scale))) return;
+        m_visual->SetTransform(m_scale.Get());
+    }
+    // ease-out cubic: from + d * (3u - 3u^2 + u^3), u = t / time
+    const auto curve = [&](float from, float to, float time) {
         ComPtr<IDCompositionAnimation> a;
         if (SUCCEEDED(m_dcomp->CreateAnimation(&a))) {
-            const float d = to - from, t = seconds;
+            const float d = to - from, t = time;
             a->AddCubic(0.0, from, 3.f * d / t, -3.f * d / (t * t), d / (t * t * t));
             a->End(t, to);
         }
         return a;
     };
+    // the spring: past full size at two thirds of the way, then settling back onto it
+    const float peak = 1.f + (1.f - scale) * kOvershoot, turn = seconds * kTurn;
+    const auto spring = [&] {
+        ComPtr<IDCompositionAnimation> a;
+        if (SUCCEEDED(m_dcomp->CreateAnimation(&a))) {
+            const float d = peak - scale, back = 1.f - peak, rest = seconds - turn;
+            a->AddCubic(0.0, scale, 3.f * d / turn, -3.f * d / (turn * turn), d / (turn * turn * turn));
+            a->AddCubic(turn, peak, 0.f, 3.f * back / (rest * rest), -2.f * back / (rest * rest * rest));
+            a->End(seconds, 1.f);
+        }
+        return a;
+    };
     const float fx = in ? dx : 0.f, tx = in ? 0.f : dx, fy = in ? dy : 0.f, ty = in ? 0.f : dy;
-    const auto opacity = curve(in ? 0.f : 1.f, in ? 1.f : 0.f), x = curve(fx, tx), y = curve(fy, ty);
-    if (!opacity || !x || !y) return;
+    const auto opacity = curve(in ? 0.f : 1.f, in ? 1.f : 0.f, in ? seconds * 0.5f : seconds);
+    const auto x = curve(fx, tx, seconds), y = curve(fy, ty, seconds);
+    const auto size = in ? spring() : curve(1.f, scale, seconds);
+    if (!opacity || !x || !y || !size) return;
+    m_scale->SetCenterX(ox);
+    m_scale->SetCenterY(oy);
+    m_scale->SetScaleX(size.Get());
+    m_scale->SetScaleY(size.Get());
     m_effect->SetOpacity(opacity.Get());
     m_visual->SetOffsetX(x.Get());
     m_visual->SetOffsetY(y.Get());
     m_dcomp->Commit();
-    m_native.Animate(in ? 0.f : 1.f, in ? 1.f : 0.f, fx, fy, tx, ty, seconds);
+    m_native.Animate(in, fx, fy, tx, ty, seconds, scale, peak, kTurn, ox, oy);
 }
 
 void Renderer::ResetMotion() {
     if (!m_effect) return;  // never animated
     m_effect->SetOpacity(1.f);
+    if (m_scale) {
+        m_scale->SetScaleX(1.f);
+        m_scale->SetScaleY(1.f);
+    }
     m_visual->SetOffsetX(0.f);
     m_visual->SetOffsetY(0.f);
     m_dcomp->Commit();

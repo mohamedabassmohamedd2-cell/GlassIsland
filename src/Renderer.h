@@ -45,7 +45,9 @@ public:
     // Entrance / exit run by the compositor: the frame already drawn (and its blur) fades and
     // slides on DWM's own thread, so a busy UI thread cannot make it stutter. In: from the
     // offset (pixels) to rest; out: from rest to the offset.
-    void Animate(bool in, float dx, float dy, float seconds);
+    // scale < 1 also grows it (in) or shrinks it (out) about the point (ox, oy) in window pixels,
+    // with a small overshoot on the way in, the way a phone opens a panel from its button.
+    void Animate(bool in, float dx, float dy, float seconds, float scale = 1.f, float ox = 0.f, float oy = 0.f);
     void ResetMotion();  // fully visible, in place
     // Non-blocking: a frame the compositor isn't ready for is dropped instead of stalling the UI
     // thread every window shares; the owner keeps animating while Dropped() so the next vsync redraws.
@@ -81,6 +83,7 @@ private:
     ComPtr<IDCompositionDevice> m_dcomp;
     ComPtr<IDCompositionTarget> m_dcompTarget;
     ComPtr<IDCompositionVisual> m_visual;
+    ComPtr<IDCompositionScaleTransform> m_scale;
     ComPtr<IDCompositionEffectGroup> m_effect;  // opacity of the whole surface
 
     ComPtr<ID3D11VertexShader> m_vs;

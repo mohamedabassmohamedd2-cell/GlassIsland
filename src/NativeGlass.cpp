@@ -119,18 +119,28 @@ void NativeGlass::SetShape(float left, float top, float width, float height, flo
     m->l = left, m->t = top, m->w = width, m->h = height, m->r = radius, m->a = opacity;
 }
 
-void NativeGlass::Animate(float fromOpacity, float toOpacity, float fromX, float fromY, float toX, float toY, float seconds) {
+void NativeGlass::Animate(bool in, float fromX, float fromY, float toX, float toY, float seconds, float scale, float peak,
+                          float turn, float ox, float oy) {
     if (!m->sprite || m->w <= 0.f) return;
     const auto ease = g_comp.CreateCubicBezierEasingFunction({0.33f, 1.f}, {0.68f, 1.f});
-    const winrt::Windows::Foundation::TimeSpan time{static_cast<long long>(seconds * 1e7f)};  // 100 ns units
+    const auto span = [](float t) { return winrt::Windows::Foundation::TimeSpan{static_cast<long long>(t * 1e7f)}; };  // 100 ns
     auto offset = g_comp.CreateVector3KeyFrameAnimation();
     offset.InsertKeyFrame(0.f, {m->l + fromX, m->t + fromY, 0.f});
     offset.InsertKeyFrame(1.f, {m->l + toX, m->t + toY, 0.f}, ease);
-    offset.Duration(time);
+    offset.Duration(span(seconds));
     auto opacity = g_comp.CreateScalarKeyFrameAnimation();
-    opacity.InsertKeyFrame(0.f, fromOpacity);
-    opacity.InsertKeyFrame(1.f, toOpacity, ease);
-    opacity.Duration(time);
+    opacity.InsertKeyFrame(0.f, in ? 0.f : 1.f);
+    opacity.InsertKeyFrame(1.f, in ? 1.f : 0.f, ease);
+    opacity.Duration(span(in ? seconds * 0.5f : seconds));
+    auto size = g_comp.CreateVector3KeyFrameAnimation();
+    size.InsertKeyFrame(0.f, in ? winrt::Windows::Foundation::Numerics::float3{scale, scale, 1.f}
+                                : winrt::Windows::Foundation::Numerics::float3{1.f, 1.f, 1.f});
+    if (in) size.InsertKeyFrame(turn, {peak, peak, 1.f}, ease);
+    size.InsertKeyFrame(1.f, in ? winrt::Windows::Foundation::Numerics::float3{1.f, 1.f, 1.f}
+                                : winrt::Windows::Foundation::Numerics::float3{scale, scale, 1.f}, ease);
+    size.Duration(span(seconds));
+    m->sprite.CenterPoint({ox - m->l, oy - m->t, 0.f});  // the same point the content scales about
+    m->sprite.StartAnimation(L"Scale", size);
     m->sprite.StartAnimation(L"Offset", offset);
     m->sprite.StartAnimation(L"Opacity", opacity);
 }
@@ -139,6 +149,8 @@ void NativeGlass::StopAnimation() {
     if (!m->sprite) return;
     m->sprite.StopAnimation(L"Offset");
     m->sprite.StopAnimation(L"Opacity");
+    m->sprite.StopAnimation(L"Scale");
+    m->sprite.Scale({1.f, 1.f, 1.f});
     m->l = m->t = m->a = -1;  // the next SetShape writes them again
 }
 

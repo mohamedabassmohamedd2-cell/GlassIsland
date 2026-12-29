@@ -234,7 +234,8 @@ void NotificationCenter::Open() {
     SetTimer(m_hwnd, kTimerRefresh, 30000, nullptr);  // "5m ago" stays true
     if (rising) {
         Tick();
-        m_renderer.Animate(true, 28.f * m_dpi / 96.f, 0.f, 0.17f / std::max(0.25f, m_settings.animationSpeed));
+        m_renderer.Animate(true, 28.f * m_dpi / 96.f, 0.f, 0.32f / std::max(0.25f, m_settings.animationSpeed), 0.9f,
+                           (kM + kW - 30.f) * m_dpi / 96.f, (kM + m_h) * m_dpi / 96.f);
     }
     Kick();
 }
@@ -245,7 +246,8 @@ void NotificationCenter::Close() {
     if (IsWindowVisible(m_hwnd)) {
         m_closingOut = true;
         const float seconds = 0.12f / std::max(0.25f, m_settings.animationSpeed);
-        m_renderer.Animate(false, 28.f * m_dpi / 96.f, 0.f, seconds);
+        m_renderer.Animate(false, 28.f * m_dpi / 96.f, 0.f, seconds, 0.93f, (kM + kW - 30.f) * m_dpi / 96.f,
+                           (kM + m_h) * m_dpi / 96.f);
         SetTimer(m_hwnd, kTimerHide, static_cast<UINT>(seconds * 1000.f) + 10, nullptr);
     }
     KillTimer(m_hwnd, kTimerRefresh);

@@ -248,7 +248,10 @@ void DockPopup::Appear(bool wasShown) {
     Kick();
     if (rising) {
         Tick();  // the frame the compositor brings in
-        m_renderer.Animate(true, 0.f, 10.f * m_dpi / 96.f, 0.15f / std::max(0.25f, m_settings.animationSpeed));
+        RECT rc{};
+        GetClientRect(m_hwnd, &rc);
+        m_renderer.Animate(true, 0.f, 10.f * m_dpi / 96.f, 0.28f / std::max(0.25f, m_settings.animationSpeed), 0.86f,
+                           rc.right / 2.f, static_cast<float>(rc.bottom));
     }
 }
 
@@ -258,7 +261,9 @@ void DockPopup::Hide() {
         m_open.SetImmediate(0.f);
         m_closingOut = true;
         const float seconds = 0.1f / std::max(0.25f, m_settings.animationSpeed);
-        m_renderer.Animate(false, 0.f, 10.f * m_dpi / 96.f, seconds);
+        RECT rc{};
+        GetClientRect(m_hwnd, &rc);
+        m_renderer.Animate(false, 0.f, 10.f * m_dpi / 96.f, seconds, 0.9f, rc.right / 2.f, static_cast<float>(rc.bottom));
         SetTimer(m_hwnd, kTimerFade, static_cast<UINT>(seconds * 1000.f) + 10, nullptr);
     } else {
         m_open.target = 0.f;

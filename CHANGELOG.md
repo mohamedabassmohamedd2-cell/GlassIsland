@@ -5,6 +5,7 @@ A Dynamic Island and liquid-glass taskbar for Windows 11, written in native C++
 engine, and it draws 0 frames when nothing moves.
 
 ## Unreleased
+- **Phone-style motion**: panels grow out of the button that opened them with a small spring; inside the Start menu pages slide in and the selection pill glides between tabs.
 - **Notification panel**: the month stays open when there are notifications.
 - **Notification panel**: only as tall as its content, rising from the status pill, and stacked cards no longer show through the front one.
 - **Dock and status pill move together**: both show while no window fills the screen, both hide when one does, and the bottom edge brings them back.

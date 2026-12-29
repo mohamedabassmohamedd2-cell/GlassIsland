@@ -331,6 +331,9 @@ bool Launcher::Create(HINSTANCE instance, const Settings& settings, Gpu* gpu, Ba
     m_scroll.Configure(260.f, 2.f * std::sqrt(260.f), 0.3f);
     m_search.ConfigurePreset(Spring::Preset::Fluid, 0.003f);
     m_spotH.ConfigurePreset(Spring::Preset::Fluid, 0.2f);
+    m_swap.Configure(380.f, 2.f * std::sqrt(380.f) * 0.86f, 0.001f);
+    m_chip.Configure(420.f, 2.f * std::sqrt(420.f) * 0.8f, 0.002f);
+    m_swap.SetImmediate(1.f);
     m_tap.Configure(1400.f, 2.f * std::sqrt(1400.f) * 0.38f, 0.002f);  // fast in, a lively rebound out
     m_tabUX.ConfigurePreset(Spring::Preset::Snappy, 0.2f);
     m_tabUW.ConfigurePreset(Spring::Preset::Snappy, 0.2f);
@@ -515,6 +518,8 @@ void Launcher::Open() {
         m_spotGrid = false;
         m_orbitAll = false;
         m_orbitTab = 0;
+        m_swap.SetImmediate(1.f);
+        m_chip.SetImmediate(0.f);
         m_qlLive = false;
         ApplyLpFrame();
         if (Orbit()) PlaceOrbit();
@@ -546,7 +551,8 @@ void Launcher::Open() {
     if (compositor && rising) {
         m_lpOpenAt.QuadPart = 0;
         Tick();  // a reopen during the fade-out has not drawn since it closed
-        m_renderer.Animate(true, 0.f, 14.f * m_dpi / 96.f, 0.17f / std::max(0.25f, m_settings.animationSpeed));
+        m_renderer.Animate(true, 0.f, 14.f * m_dpi / 96.f, 0.32f / std::max(0.25f, m_settings.animationSpeed), 0.88f,
+                           m_orbitX * m_dpi / 96.f, m_orbitBottom * m_dpi / 96.f);
     }
     Kick();
 }
@@ -569,8 +575,9 @@ void Launcher::Close() {
         m_open.SetImmediate(0.f);
         m_closingOut = true;
         m_tapDown = false;
-        m_renderer.Animate(false, 0.f, 14.f * m_dpi / 96.f, 0.12f / std::max(0.25f, m_settings.animationSpeed));
-        SetTimer(m_hwnd, kTimerHide, 130, nullptr);
+        m_renderer.Animate(false, 0.f, 14.f * m_dpi / 96.f, 0.15f / std::max(0.25f, m_settings.animationSpeed), 0.92f,
+                           m_orbitX * m_dpi / 96.f, m_orbitBottom * m_dpi / 96.f);
+        SetTimer(m_hwnd, kTimerHide, static_cast<UINT>(150.f / std::max(0.25f, m_settings.animationSpeed)) + 10, nullptr);
     } else if (MotionReduced()) {
         m_open.SetImmediate(0.f);
     } else {
@@ -1017,6 +1024,13 @@ void Launcher::CloseActions() {
     Kick();
 }
 
+void Launcher::SwapPage(int direction) {
+    m_swapDir = static_cast<float>(direction);
+    if (!MotionReduced()) m_swap.SetImmediate(0.f);
+    m_swap.target = 1.f;
+    Kick();
+}
+
 void Launcher::ShowSelected() {
     const int count = static_cast<int>(m_results.size());
     if (Orbit()) {
@@ -1242,6 +1256,7 @@ void Launcher::Tick() {
     float dt = static_cast<float>(now.QuadPart - m_last.QuadPart) / static_cast<float>(m_freq.QuadPart);
     m_last = now;
     dt = std::clamp(dt, 0.f, 1.f / 30.f) * m_settings.animationSpeed;
+    if (Orbit()) m_chip.target = static_cast<float>(ChipIndex());
     if (m_lpWheelPending && GetTickCount() - m_lpWheelAt >= 90) {
         const float lastPage = static_cast<float>(LpPages() - 1);
         const int destination = std::clamp(static_cast<int>(std::lround(m_page.value + m_lpWheelVelocity * 0.12f)),
@@ -1251,7 +1266,7 @@ void Launcher::Tick() {
         m_lpWheelPending = false;
     }
     bool settled = true;
-    for (Spring* sp : {&m_open, &m_page, &m_scroll, &m_search, &m_selY, &m_hlX, &m_hlY, &m_hlW, &m_hlH, &m_hlA, &m_qlA, &m_spotH, &m_tabUX, &m_tabUW, &m_tap}) {
+    for (Spring* sp : {&m_open, &m_page, &m_scroll, &m_search, &m_selY, &m_hlX, &m_hlY, &m_hlW, &m_hlH, &m_hlA, &m_qlA, &m_spotH, &m_tabUX, &m_tabUW, &m_tap, &m_swap, &m_chip}) {
         sp->Step(dt);
         settled = settled && sp->Settled();
     }
@@ -1264,7 +1279,7 @@ void Launcher::Tick() {
         return;
     }
     if (settled) {
-        for (Spring* sp : {&m_open, &m_page, &m_scroll, &m_search, &m_selY, &m_hlX, &m_hlY, &m_hlW, &m_hlH, &m_hlA, &m_qlA, &m_spotH, &m_tabUX, &m_tabUW, &m_tap})
+        for (Spring* sp : {&m_open, &m_page, &m_scroll, &m_search, &m_selY, &m_hlX, &m_hlY, &m_hlW, &m_hlH, &m_hlA, &m_qlA, &m_spotH, &m_tabUX, &m_tabUW, &m_tap, &m_swap, &m_chip})
             sp->Snap();
         if (!m_tapDown) m_tapPart = Part::None;
         const float dpiScale = m_dpi / 96.f;
@@ -1296,6 +1311,7 @@ void Launcher::ActivateHit(const Hit& h) {
     if (Orbit() && ((h.part == Part::Chip && h.index == 0) || h.part == Part::BackBtn)) {  // All apps, in place
         if (h.part == Part::Chip && !m_query.empty()) SetQuery(L"");  // from a search: clear it first
         m_orbitAll = h.part == Part::Chip;
+        SwapPage(m_orbitAll ? 1 : -1);
         m_scroll.SetImmediate(0.f);
         m_hoverPart = Part::None;
         BuildHits();
@@ -1303,6 +1319,7 @@ void Launcher::ActivateHit(const Hit& h) {
         return;
     }
     if (Orbit() && h.part == Part::Category && h.index >= 0 && h.index < 4) {
+        if (h.index != ChipIndex()) SwapPage(h.index > ChipIndex() ? 1 : -1);
         if (m_query.empty()) {  // a home view
             m_orbitTab = h.index;
             m_hoverPart = Part::None;

@@ -169,6 +169,12 @@ private:
     float OrbitAllMaxScroll() const;
     float OrbitAllLetterY(int letter) const;  // 0 = "#", 1..26 = A..Z: where that section starts in the list
     void DrawOrbitHome(const D2D1_RECT_F& area, float alpha);
+    int ChipIndex() const;       // the selected chip: home view, or search scope while typing
+    void SwapPage(int direction);  // the new page slides in from the right (+1) or left (-1)
+    float SwapShift() const { return (1.f - m_swap.value) * 36.f * m_swapDir; }
+    float SwapAlpha() const { return std::clamp(m_swap.value, 0.f, 1.f); }
+    Spring m_swap, m_chip;
+    float m_swapDir = 1.f;
     void BuildHitsLp();
     void RenderLp();
     void LpGrid(float& left, float& top, float& cellW, float& cellH) const;

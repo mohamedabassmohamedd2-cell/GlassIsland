@@ -672,8 +672,8 @@ void Launcher::RenderSpot() {
             } else {
                 const float y0 = g.body.top + 2.f;
                 m_ctx->PushAxisAlignedClip(g.body, D2D1_ANTIALIAS_MODE_ALIASED);
-                m_ctx->SetTransform(L10n::Local(D2D1::Matrix3x2F::Translation(panel.left - 16.f, y0 - kTop + drop), m_lpW));
-                DrawResults(ra, kOrbitW + 20.f);
+                m_ctx->SetTransform(L10n::Local(D2D1::Matrix3x2F::Translation(panel.left - 16.f + SwapShift(), y0 - kTop + drop), m_lpW));
+                DrawResults(ra * SwapAlpha(), kOrbitW + 20.f);
                 m_ctx->SetTransform(L10n::Local(D2D1::Matrix3x2F::Translation(0.f, drop), m_lpW));
                 m_ctx->PopAxisAlignedClip();
             }
@@ -725,6 +725,10 @@ void Launcher::RenderSpot() {
 // Orbit's card: the account picture and time beside the field, the chips, the bar, and under the
 // chips the pinned tiles with "Recent & Shortcuts" (or the Pinned, Recent and Tools views, or
 // All apps). `area` spans the card's full height.
+int Launcher::ChipIndex() const {
+    return std::clamp(m_query.empty() ? m_orbitTab : OrbitScopeOf(m_query), 0, 3);
+}
+
 void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
     if (al <= 0.01f) return;
     const OrbitGeo g = MakeOrbitGeo(area.left, area.bottom);
@@ -790,7 +794,15 @@ void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
         }
     }
 
+    // from here on it is the page: it slides and fades in when you move between views
+    D2D1_MATRIX_3X2_F still;
+    m_ctx->GetTransform(&still);
+    const auto slidePage = [&] {
+        al *= SwapAlpha();
+        m_ctx->SetTransform(D2D1::Matrix3x2F::Translation(SwapShift(), 0.f) * still);
+    };
     if (m_query.empty() && m_orbitAll) {  // All apps: a title row, then an A-Z list with letter marks
+        slidePage();
         const float listT = g.T + kOrbitAllListT, listB = listT + kOrbitAllListH, titleT = g.T + kOrbitChipT;
         int count = 0;
         for (const AppEntry& e : m_apps) count += e.id.empty() ? 0 : 1;
@@ -839,20 +851,36 @@ void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
             m_solid->SetColor(on ? White(al) : White((has ? (hovered(Part::PageDot, k) ? 0.95f : 0.6f) : 0.2f) * al));
             L10n::DrawText(m_ctx, l, 1, m_fmtRail.Get(), h.rc, m_solid.Get());
         }
+        m_ctx->SetTransform(still);
         return;
     }
 
     // the chips: home views while the field is empty, search scopes while typing
+    D2D1_RECT_F chips[4]{};
+    for (const Hit& h : m_hits) {
+        if (h.part != Part::Category || h.index < 0 || h.index > 3) continue;
+        chips[h.index] = squash(h.rc, Part::Category, h.index);
+        const float r = (chips[h.index].bottom - chips[h.index].top) / 2.f;
+        card(chips[h.index], r, hovered(Part::Category, h.index) ? 0.09f : 0.04f, 0.08f);
+    }
+    {  // the selection is one pill that glides between them
+        const float at = std::clamp(m_chip.value, 0.f, 3.f);
+        const int i = std::min(static_cast<int>(at), 2);
+        const float f = at - i;
+        const D2D1_RECT_F &from = chips[i], &to = chips[i + 1];
+        const D2D1_RECT_F pill{from.left + (to.left - from.left) * f, from.top, from.right + (to.right - from.right) * f,
+                               from.bottom};
+        if (pill.right > pill.left) card(pill, (pill.bottom - pill.top) / 2.f, 0.16f, 0.16f);
+    }
     const int scope = OrbitScopeOf(m_query);
     for (const Hit& h : m_hits) {
         if (h.part != Part::Category || h.index < 0 || h.index > 3) continue;
         const bool on = m_query.empty() ? m_orbitTab == h.index : scope == h.index;
-        const D2D1_RECT_F cr = squash(h.rc, Part::Category, h.index);
-        const float r = (cr.bottom - cr.top) / 2.f;
-        card(cr, r, on ? 0.16f : (hovered(Part::Category, h.index) ? 0.09f : 0.04f), on ? 0.16f : 0.08f);
-        DrawText(m_query.empty() ? kOrbitTabs[h.index] : kOrbitScopeNames[h.index], m_fmtLabel.Get(), cr, (on ? 1.f : 0.75f) * al);
+        DrawText(m_query.empty() ? kOrbitTabs[h.index] : kOrbitScopeNames[h.index], m_fmtLabel.Get(), chips[h.index],
+                 (on ? 1.f : 0.75f) * al);
     }
     if (!m_query.empty()) return;
+    slidePage();
 
     // pinned tiles: an icon over its name on a soft glass card
     int shown = 0;
@@ -908,6 +936,7 @@ void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
             DrawText(kTools[h.index], m_fmtLabel.Get(), {tr.left + 6.f, tr.top + 56.f, tr.right - 6.f, tr.top + 76.f}, 0.9f * al);
         }
     }
+    m_ctx->SetTransform(still);
 }
 
 // The Bento rail on the right of the app grid: date, recent files, tool tiles, power.

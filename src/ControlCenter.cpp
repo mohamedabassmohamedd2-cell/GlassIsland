@@ -282,7 +282,8 @@ void ControlCenter::Open() {
     ForceForeground();
     if (rising) {
         Tick();
-        m_renderer.Animate(true, 0.f, (m_bottom ? 14.f : -14.f) * m_dpi / 96.f, 0.17f / std::max(0.25f, m_settings.animationSpeed));
+        m_renderer.Animate(true, 0.f, (m_bottom ? 14.f : -14.f) * m_dpi / 96.f, 0.32f / std::max(0.25f, m_settings.animationSpeed), 0.88f,
+                           (kM + kW - 30.f) * m_dpi / 96.f, (m_bottom ? PanelTop() + m_h : PanelTop()) * m_dpi / 96.f);
     }
     Kick();
 }
@@ -293,7 +294,8 @@ void ControlCenter::Close() {
     if (IsWindowVisible(m_hwnd)) {
         m_closingOut = true;
         const float seconds = 0.12f / std::max(0.25f, m_settings.animationSpeed);
-        m_renderer.Animate(false, 0.f, (m_bottom ? 14.f : -14.f) * m_dpi / 96.f, seconds);
+        m_renderer.Animate(false, 0.f, (m_bottom ? 14.f : -14.f) * m_dpi / 96.f, seconds, 0.92f, (kM + kW - 30.f) * m_dpi / 96.f,
+                           (m_bottom ? PanelTop() + m_h : PanelTop()) * m_dpi / 96.f);
         SetTimer(m_hwnd, kTimerHide, static_cast<UINT>(seconds * 1000.f) + 10, nullptr);
     }
     m_closedAt = GetTickCount64();
