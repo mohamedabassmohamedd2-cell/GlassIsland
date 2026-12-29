@@ -92,7 +92,8 @@ private:
     const wchar_t* PageTitle() const;
     const wchar_t* PageSettings() const;
     void PageGeometry(const D2D1_RECT_F& r, D2D1_RECT_F& header, D2D1_RECT_F& link, float& rowsTop, float& rowsBottom) const;
-    void DrawConn(const D2D1_RECT_F& rc, float alpha);
+    void DrawConn(const D2D1_RECT_F& rc, float alpha, int only = -1);  // only: 0 Wi-Fi, 1 Bluetooth, filling rc
+    D2D1_RECT_F RadioRc(int i) const;
     void DrawSoundBody(const D2D1_RECT_F& r, float alpha);
     void DrawPage(const D2D1_RECT_F& r, float alpha);
     void DrawSwitch(Part part, const D2D1_RECT_F& rc, bool on, float alpha);

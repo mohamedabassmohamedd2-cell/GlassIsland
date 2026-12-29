@@ -859,7 +859,12 @@ const ControlCenter::Hit* ControlCenter::HitAt(float x, float y) const {
     return nullptr;
 }
 
-void ControlCenter::DrawConn(const D2D1_RECT_F& rc, float alpha) {
+D2D1_RECT_F ControlCenter::RadioRc(int i) const {
+    const float half = (m_rcConn.right - m_rcConn.left - kRadioGap) / 2, l = m_rcConn.left + i * (half + kRadioGap);
+    return {l, m_rcConn.top, l + half, m_rcConn.bottom};
+}
+
+void ControlCenter::DrawConn(const D2D1_RECT_F& rc, float alpha, int only) {
     const bool running = m_sys.IsRunning();
     auto radio = [](int st) {
         return st == SysControls::kOn          ? L"On"
@@ -902,8 +907,11 @@ void ControlCenter::DrawConn(const D2D1_RECT_F& rc, float alpha) {
     // Wi-Fi and Bluetooth as two capsules; the whole capsule takes the accent when the radio is on
     const float half = (rc.right - rc.left - kRadioGap) / 2, h = rc.bottom - rc.top, r = kModR;  // two separate cards
     for (int i = 0; i < 2; ++i) {
+        if (only >= 0 && i != only) continue;
         const Item& it = items[i];
-        const D2D1_RECT_F c{rc.left + i * (half + kRadioGap), rc.top, rc.left + i * (half + kRadioGap) + half, rc.bottom};
+        const D2D1_RECT_F c = only >= 0 ? rc
+                                        : D2D1_RECT_F{rc.left + i * (half + kRadioGap), rc.top,
+                                                      rc.left + i * (half + kRadioGap) + half, rc.bottom};
         const float t = OnAnim(it.part, it.on), k = PressScale(it.part) * (1.f + 0.5f * t * (1.f - t));  // the icon pops as it flips
         m_solid->SetColor(Mix(White((it.enabled ? 0.08f : 0.04f) * alpha), WithAlpha(kBlue, 0.92f * alpha), t));
         m_ctx->FillRoundedRectangle(Theme::Round({c, r, r}), m_solid.Get());
@@ -1092,6 +1100,9 @@ void ControlCenter::Render() {
     if (rest > 0.01f) {
         if (m_page == Page::Sound || e < 0.001f) {  // otherwise it is the module morphing open
             DrawConn(m_rcConn, rest);  // two cards of their own: no shared panel behind them
+        } else if (m_page != Page::Sound) {  // the other radio stays put while this one opens
+            const int other = m_page == Page::Wifi ? 1 : 0;
+            DrawConn(RadioRc(other), rest, other);
         }
         if (m_page != Page::Sound) {
             Module(m_rcSound, rest);
@@ -1212,7 +1223,8 @@ void ControlCenter::Render() {
     // the module that morphs open into its page (sound output, Wi-Fi, Bluetooth)
     {
         const D2D1_RECT_F full{kPad, kPad, kW - kPad, m_h - kPad};
-        const D2D1_RECT_F& src = m_page == Page::Sound ? m_rcSound : m_rcConn;
+        const int radio = m_page == Page::Wifi ? 0 : 1;
+        const D2D1_RECT_F src = m_page == Page::Sound ? m_rcSound : RadioRc(radio);
         const D2D1_RECT_F r = LerpRc(src, full, e);
         // Wi-Fi and Bluetooth stand apart: their panel appears only as it opens into a page
         Module(r, m_page == Page::Sound ? a : a * std::min(1.f, e * 4.f));
@@ -1220,7 +1232,7 @@ void ControlCenter::Render() {
         const float collapsed = a * std::clamp(1.f - e * 2.f, 0.f, 1.f), expanded = a * std::clamp(e * 2.f - 1.f, 0.f, 1.f);
         if (collapsed > 0.01f) {
             if (m_page == Page::Sound) DrawSoundBody(r, collapsed);
-            else DrawConn(r, collapsed);
+            else DrawConn(r, collapsed, radio);
         }
         if (expanded > 0.01f) {
             D2D1_MATRIX_3X2_F still;

@@ -47,6 +47,7 @@ int DayOfWeek(int y, int m, int day) {  // 0 = Sunday
 }
 
 float CardHeight(const Toast& t) { return t.body.empty() ? 60.f : 80.f; }
+constexpr float kCastMs = 340.f, kCastStep = 55.f;  // one card's flight; the gap before the next leaves
 }  // namespace
 
 NotificationCenter::~NotificationCenter() {
@@ -229,6 +230,7 @@ void NotificationCenter::Open() {
     m_closingOut = false;
     const bool rising = m_open.target != 1.f;
     m_open.SetImmediate(1.f);
+    if (rising) Cast(-1);
     ShowWindow(m_hwnd, SW_SHOW);
     ForceForeground();
     SetTimer(m_hwnd, kTimerRefresh, 30000, nullptr);  // "5m ago" stays true
@@ -407,6 +409,7 @@ void NotificationCenter::Activate(Part part, int index) {
         const Group& g = m_groups[r.group];
         if (g.aumid != m_expanded && g.toasts.size() > 1) {  // fan the stack out
             m_expanded = g.aumid;
+            Cast(r.group);
             Layout();
             break;
         }
@@ -456,6 +459,18 @@ void NotificationCenter::FinishClose() {
     if (onIdle) onIdle();
 }
 
+void NotificationCenter::Cast(int group) {
+    m_castGroup = group;
+    m_castAt = m_settings.reduceMotion == 1 ? 0 : GetTickCount64();
+}
+
+float NotificationCenter::CastPhase(int order) const {
+    if (!m_castAt) return 1.f;
+    const float ms = static_cast<float>(GetTickCount64() - m_castAt) - std::min(order, 8) * kCastStep;
+    const float t = std::clamp(ms * std::max(0.25f, m_settings.animationSpeed) / kCastMs, 0.f, 1.f) - 1.f;
+    return 1.f + 2.4f * t * t * t + 1.4f * t * t;  // ease-out with a small overshoot
+}
+
 void NotificationCenter::Tick() {
     if (!m_hwnd) {
         m_animating = false;
@@ -475,6 +490,12 @@ void NotificationCenter::Tick() {
     for (Spring* sp : {&m_open, &m_scroll, &m_press}) {
         sp->Step(dt);
         settled = settled && sp->Settled();
+    }
+    if (m_castAt) {
+        if (GetTickCount64() - m_castAt < static_cast<ULONGLONG>((kCastMs + 8 * kCastStep) / std::max(0.25f, m_settings.animationSpeed)))
+            settled = false;
+        else
+            m_castAt = 0;
     }
     if (m_open.target == 0.f && m_open.value < 0.02f) {
         FinishClose();
@@ -542,12 +563,12 @@ void NotificationCenter::DrawCard(const Row& r, float y, float a) {
         m_ctx->FillRoundedRectangle(Theme::Round({l, 12.f, 12.f}), m_solid.Get());
     }
     if (r.stack > 0) m_ctx->PopAxisAlignedClip();
-    m_solid->SetColor(White((hover ? 0.115f : 0.09f) * a));
+    m_solid->SetColor(White((hover ? 0.15f : 0.12f) * a));
     m_ctx->FillRoundedRectangle(Theme::Round({rc, kCardR, kCardR}), m_solid.Get());
     m_solid->SetColor(White(0.07f * a));
     m_ctx->DrawRoundedRectangle(Theme::Round({rc, kCardR, kCardR}), m_solid.Get(), 0.8f);
 
-    const D2D1_RECT_F ic{rc.left + 12.f, rc.top + 12.f, rc.left + 44.f, rc.top + 44.f};
+    const D2D1_RECT_F ic{rc.left + 12.f, rc.top + 11.f, rc.left + 50.f, rc.top + 49.f};
     if (ID2D1Bitmap1* bmp = Icon(g.aumid)) {
         L10n::DrawBitmap(m_ctx, bmp, ic, a, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, nullptr, nullptr);
     } else {
@@ -557,7 +578,7 @@ void NotificationCenter::DrawCard(const Row& r, float y, float a) {
         const wchar_t bell = kGBell;
         L10n::DrawText(m_ctx, &bell, 1, m_fmtGlyph.Get(), ic, m_solid.Get());
     }
-    const float tx = rc.left + 54.f, tr = rc.right - 12.f;
+    const float tx = rc.left + 62.f, tr = rc.right - 12.f;
     std::wstring app = g.app;
     if (r.stack > 0) app += L"  ·  " + std::to_wstring(g.toasts.size());
     Text(app, m_fmtSmall.Get(), {tx, rc.top + 8.f, tr - 70.f, rc.top + 24.f}, White(0.55f * a));
@@ -864,11 +885,22 @@ void NotificationCenter::Render() {
         f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
     }
     std::vector<Hit> cardHits;
+    int order = 0;
+    float stackTop = 0.f;
+    bool seenStack = false;
     for (const Row& r : m_rows) {
-        const float y = m_listTop + r.y - m_scroll.value;
+        float y = m_listTop + r.y - m_scroll.value;
         if (y + r.h + 20.f < m_listTop - 8.f || y > m_listBottom) continue;
         const size_t before = m_hits.size();
-        DrawCard(r, y, a);
+        float shown = 1.f;
+        if (m_castAt && (m_castGroup < 0 || r.group == m_castGroup)) {
+            if (!seenStack) stackTop = y, seenStack = true;
+            const float p = CastPhase(order++);
+            shown = std::clamp(p * 1.4f, 0.f, 1.f);
+            // on opening each card rises into place; a stack's cards slide down out of its top
+            y += m_castGroup < 0 ? (1.f - p) * 34.f : (stackTop - y) * (1.f - p);
+        }
+        DrawCard(r, y, a * shown);
         cardHits.insert(cardHits.end(), m_hits.begin() + static_cast<std::ptrdiff_t>(before), m_hits.end());
         m_hits.resize(before);
     }

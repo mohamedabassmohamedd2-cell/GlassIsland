@@ -141,6 +141,10 @@ private:
     bool m_closingOut = false;  // the compositor is fading it out; draw nothing meanwhile
     void FinishClose();
     Spring m_open, m_scroll, m_press;
+    ULONGLONG m_castAt = 0;  // when the cards started arriving (0: at rest)
+    int m_castGroup = -1;    // -1 every card, else the stack that is fanning out
+    void Cast(int group);
+    float CastPhase(int order) const;  // 0 not there yet .. 1 in place, overshooting a little
     int m_hoverRow = -1, m_pressRow = -1;
     Part m_downPart = Part::None;
     int m_downIndex = -1;
