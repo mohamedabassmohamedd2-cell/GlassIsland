@@ -145,6 +145,13 @@ void Island::DrawExpMedia(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float 
     const float L = rc.left + 22, R = rc.right - 22, T = rc.top + (1.f - a) * 10.f;
     const float* tint = MediaTint();
 
+    if (m_hasTint) {  // the cover colours the card, strongest beside the artwork
+        m_res.solid->SetColor(Rgb(tint, 0.20f * a));
+        ctx->FillRoundedRectangle(Theme::Round({{rc.left + 3.f, rc.top + 3.f, rc.right - 3.f, rc.bottom - 3.f}, 40.f, 40.f}),
+                                  m_res.solid.Get());
+        m_res.solid->SetColor(Rgb(tint, 0.14f * a));
+        ctx->FillEllipse({{L + 36.f, T + 56.f}, 118.f, 66.f}, m_res.solid.Get());
+    }
     DrawArt(ctx, {L, T + 20, L + 72, T + 92}, 14.f, a);
 
     m_res.solid->SetColor(White(a));
