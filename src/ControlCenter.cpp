@@ -17,6 +17,7 @@ constexpr UINT_PTR kTimerHide = 7;
 
 constexpr float kW = 340.f, kM = 36.f, kR = 26.f, kPad = 12.f, kGap = 10.f;
 constexpr float kColW = (kW - 2 * kPad - kGap) / 2;
+constexpr float kRadioGap = 14.f;  // between the Wi-Fi and Bluetooth cards
 constexpr float kModR = 18.f;
 
 constexpr wchar_t kGWifi = 0xE701, kGBt = 0xE702, kGHotspot = 0xE88A, kGPlane = 0xE709, kGMoon = 0xE708,
@@ -820,9 +821,9 @@ void ControlCenter::BuildHits() {
         return;
     }
     {  // each capsule: its icon switches the radio, the rest opens its page
-        const float half = (m_rcConn.right - m_rcConn.left - kGap) / 2;
+        const float half = (m_rcConn.right - m_rcConn.left - kRadioGap) / 2;
         for (int i = 0; i < 2; ++i) {
-            const float l = m_rcConn.left + i * (half + kGap);
+            const float l = m_rcConn.left + i * (half + kRadioGap);
             m_hits.push_back({i == 0 ? Part::Wifi : Part::Bluetooth, 0, {l, m_rcConn.top, l + 52.f, m_rcConn.bottom}});
             m_hits.push_back({i == 0 ? Part::WifiMore : Part::BtMore, 0, {l + 52.f, m_rcConn.top, l + half, m_rcConn.bottom}});
         }
@@ -899,22 +900,22 @@ void ControlCenter::DrawConn(const D2D1_RECT_F& rc, float alpha) {
          ap == SysControls::kOn ? L"On" : ap == SysControls::kOff ? L"Off" : ap == -2 ? L"…" : L"Settings"},
     };
     // Wi-Fi and Bluetooth as two capsules; the whole capsule takes the accent when the radio is on
-    const float half = (rc.right - rc.left - kGap) / 2, h = rc.bottom - rc.top, r = h / 2;
+    const float half = (rc.right - rc.left - kRadioGap) / 2, h = rc.bottom - rc.top, r = kModR;  // two separate cards
     for (int i = 0; i < 2; ++i) {
         const Item& it = items[i];
-        const D2D1_RECT_F c{rc.left + i * (half + kGap), rc.top, rc.left + i * (half + kGap) + half, rc.bottom};
+        const D2D1_RECT_F c{rc.left + i * (half + kRadioGap), rc.top, rc.left + i * (half + kRadioGap) + half, rc.bottom};
         const float t = OnAnim(it.part, it.on), k = PressScale(it.part) * (1.f + 0.5f * t * (1.f - t));  // the icon pops as it flips
         m_solid->SetColor(Mix(White((it.enabled ? 0.08f : 0.04f) * alpha), WithAlpha(kBlue, 0.92f * alpha), t));
         m_ctx->FillRoundedRectangle(Theme::Round({c, r, r}), m_solid.Get());
         m_solid->SetColor(White((0.07f + 0.08f * t) * alpha));
         m_ctx->DrawRoundedRectangle(Theme::Round({{c.left + 0.5f, c.top + 0.5f, c.right - 0.5f, c.bottom - 0.5f}, r, r}), m_solid.Get(), 1.f);
-        const D2D1_POINT_2F ic{c.left + r, Cy(c)};
-        const float ir = (r - 8.f) * k;
+        const D2D1_POINT_2F ic{c.left + h / 2, Cy(c)};
+        const float ir = (h / 2 - 8.f) * k;
         m_solid->SetColor(Mix(White(0.10f * alpha), White(0.24f * alpha), t));
         m_ctx->FillEllipse({ic, ir, ir}, m_solid.Get());
         Glyph(it.glyph, m_fmtGlyph.Get(), {ic.x - ir, ic.y - ir, ic.x + ir, ic.y + ir}, White((it.enabled ? 1.f : 0.4f) * alpha));
-        Text(it.name, m_fmtText.Get(), {c.left + 2.f * r - 4.f, ic.y - 16.f, c.right - 24.f, ic.y}, alpha * 0.96f);
-        Text(it.sub, m_fmtSub.Get(), {c.left + 2.f * r - 4.f, ic.y, c.right - 24.f, ic.y + 15.f}, alpha * (0.55f + 0.3f * t));
+        Text(it.name, m_fmtText.Get(), {c.left + h - 4.f, ic.y - 16.f, c.right - 24.f, ic.y}, alpha * 0.96f);
+        Text(it.sub, m_fmtSub.Get(), {c.left + h - 4.f, ic.y, c.right - 24.f, ic.y + 15.f}, alpha * (0.55f + 0.3f * t));
         Glyph(kGChevron, m_fmtGlyph.Get(), {c.right - 26.f, c.top, c.right - 8.f, c.bottom}, White(alpha * 0.55f));
     }
 }
@@ -1090,8 +1091,7 @@ void ControlCenter::Render() {
 
     if (rest > 0.01f) {
         if (m_page == Page::Sound || e < 0.001f) {  // otherwise it is the module morphing open
-            Module(m_rcConn, rest);
-            DrawConn(m_rcConn, rest);
+            DrawConn(m_rcConn, rest);  // two cards of their own: no shared panel behind them
         }
         if (m_page != Page::Sound) {
             Module(m_rcSound, rest);
@@ -1214,7 +1214,8 @@ void ControlCenter::Render() {
         const D2D1_RECT_F full{kPad, kPad, kW - kPad, m_h - kPad};
         const D2D1_RECT_F& src = m_page == Page::Sound ? m_rcSound : m_rcConn;
         const D2D1_RECT_F r = LerpRc(src, full, e);
-        Module(r, a);
+        // Wi-Fi and Bluetooth stand apart: their panel appears only as it opens into a page
+        Module(r, m_page == Page::Sound ? a : a * std::min(1.f, e * 4.f));
         m_ctx->PushAxisAlignedClip(r, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         const float collapsed = a * std::clamp(1.f - e * 2.f, 0.f, 1.f), expanded = a * std::clamp(e * 2.f - 1.f, 0.f, 1.f);
         if (collapsed > 0.01f) {
