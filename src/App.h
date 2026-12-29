@@ -32,9 +32,11 @@
 #include "ScreenTools.h"
 #include "ShelfActions.h"
 #include <map>
+#include "ExplorerMenus.h"
 
 constexpr wchar_t kHostClass[] = L"GlassIsland.Host";
 constexpr UINT WM_APP_TRAY = WM_APP + 1;
+constexpr UINT WM_APP_EXPLORERGONE = WM_APP + 72;  // the Explorer holding our menu library exited
 constexpr UINT WM_APP_ACTIVATE = WM_APP + 2;  // sent by a second instance
 constexpr UINT WM_APP_VOLUME = WM_APP + 3;    // wParam = level*1000, lParam = muted
 constexpr UINT WM_APP_AUDIODEV = WM_APP + 4;  // default speaker changed
@@ -204,8 +206,13 @@ private:
     Settings Effective() const;
     // bonus: clipboard shelf + wallpaper accent
     ClipboardHistory m_clipHist;
+    ExplorerMenus m_menus;
+    bool m_sessionEnding = false;  // Explorer exiting then is expected
     int m_clipRetries = 0;
     void UpdateClipboard();
+    void UpdateExplorerMenus();
+    void TurnOffExplorerMenus(bool tell);
+    void ArmExplorerMenus(const std::wstring& explorer);
     void PushClips(bool added);
     void LoadPins();
     void SavePins();

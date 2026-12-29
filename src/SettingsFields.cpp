@@ -33,6 +33,11 @@ const Field kFields[] = {
     {.tab = 0, .kind = Kind::Choice, .label = L"Reduce motion", .section = L"Performance", .key = L"ReduceMotion",
      .i = &Settings::reduceMotion, .options = L"Auto|Always|Never", .help = L"Auto follows Windows' animation effects"},
 
+    {.tab = 0, .kind = Kind::Header, .label = L"Windows menus"},
+    {.tab = 0, .kind = Kind::Toggle, .label = L"Glass right-click menus", .section = L"Explorer", .key = L"RestyleMenus",
+     .b = &Settings::restyleMenus,
+     .help = L"Experimental: loads a small library into Explorer. Ctrl+Shift+Win+M turns it off"},
+
     // Island
     {.tab = 1, .kind = Kind::Header, .label = L"Resting island"},
     {.tab = 1, .kind = Kind::Toggle, .label = L"Song lyrics", .section = L"Island", .key = L"Lyrics",

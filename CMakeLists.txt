@@ -37,6 +37,32 @@ endfunction()
 compile_shader(GlassVS vs_4_0)
 compile_shader(GlassPS ps_4_0)
 
+# The library that restyles Explorer's right-click menus. Its WinUI headers are generated from the
+# metadata of the WinUI that ships with Windows (the one Explorer uses), so nothing is downloaded.
+file(GLOB WINUI_RUNTIMES "$ENV{SystemRoot}/SystemApps/Microsoft.WindowsAppRuntime.CBS*")
+list(SORT WINUI_RUNTIMES COMPARE NATURAL ORDER DESCENDING)
+find_file(WINUI_XAML_WINMD Microsoft.UI.Xaml.winmd PATHS ${WINUI_RUNTIMES} NO_DEFAULT_PATH REQUIRED)
+get_filename_component(WINUI_DIR ${WINUI_XAML_WINMD} DIRECTORY)
+find_program(CPPWINRT cppwinrt REQUIRED)
+set(WINUI_GEN ${CMAKE_CURRENT_BINARY_DIR}/winui)
+set(WINUI_INPUT)
+foreach(name Microsoft.UI.Xaml Microsoft.UI Microsoft.UI.Text Microsoft.Graphics Microsoft.Foundation Microsoft.Web.WebView2.Core Microsoft.Windows.ApplicationModel.Resources)
+  if(EXISTS ${WINUI_DIR}/${name}.winmd)
+    list(APPEND WINUI_INPUT -in ${WINUI_DIR}/${name}.winmd)
+  endif()
+endforeach()
+add_custom_command(
+  OUTPUT ${WINUI_GEN}/winrt/Microsoft.UI.Xaml.h
+  COMMAND ${CPPWINRT} ${WINUI_INPUT} -ref sdk -out ${WINUI_GEN}
+  VERBATIM)
+add_library(GlassIslandMenus SHARED hook/MenuTap.cpp hook/MenuTap.def ${WINUI_GEN}/winrt/Microsoft.UI.Xaml.h)
+target_include_directories(GlassIslandMenus PRIVATE ${WINUI_GEN})
+target_compile_definitions(GlassIslandMenus PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
+target_compile_options(GlassIslandMenus PRIVATE ${GLASSISLAND_COMPILE_OPTS} /bigobj)
+target_link_libraries(GlassIslandMenus PRIVATE windowsapp ole32 oleaut32 user32)
+set(MENUS_DLL_DIR ${CMAKE_CURRENT_BINARY_DIR}/hook)
+set_target_properties(GlassIslandMenus PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${MENUS_DLL_DIR})
+
 add_executable(GlassIsland WIN32
   ${SHADER_OUT}/GlassVS.h
   ${SHADER_OUT}/GlassPS.h
@@ -113,6 +139,7 @@ add_executable(GlassIsland WIN32
   src/ClipKind.cpp
   src/WallpaperAccent.cpp
   src/QuickLook.cpp
+  src/ExplorerMenus.cpp
   src/NotificationCenter.cpp
   src/Media.cpp
   src/Audio.cpp
@@ -121,8 +148,9 @@ add_executable(GlassIsland WIN32
 )
 
 set_source_files_properties(res/app.rc PROPERTIES
-  OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/lang/ar-EG.lang;${CMAKE_CURRENT_SOURCE_DIR}/res/app.ico;${CMAKE_CURRENT_SOURCE_DIR}/res/app.manifest")
-target_include_directories(GlassIsland PRIVATE ${SHADER_OUT})
+  OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/lang/ar-EG.lang;${CMAKE_CURRENT_SOURCE_DIR}/res/app.ico;${CMAKE_CURRENT_SOURCE_DIR}/res/app.manifest;${MENUS_DLL_DIR}/GlassIslandMenus.dll")
+add_dependencies(GlassIsland GlassIslandMenus)
+target_include_directories(GlassIsland PRIVATE ${SHADER_OUT} ${MENUS_DLL_DIR})
 target_compile_definitions(GlassIsland PRIVATE
   UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
 target_compile_options(GlassIsland PRIVATE ${GLASSISLAND_COMPILE_OPTS})

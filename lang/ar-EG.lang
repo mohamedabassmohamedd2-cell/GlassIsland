@@ -93,6 +93,11 @@ Pomodoro: Focus turns itself off when the timer ends = بومودورو: يتو�
 Snap windows at the notch = محاذاة النوافذ عند النتوء
 Drag a window to the top centre: left, right, maximize or centre = اسحب نافذة إلى أعلى المنتصف: يسار أو يمين أو تكبير أو توسيط
 Shelves = الرفوف
+Windows menus = قوائم ويندوز
+Glass right-click menus = قوائم زر أيمن زجاجية
+Experimental: loads a small library into Explorer. Ctrl+Shift+Win+M turns it off = تجريبي: يحمّل مكتبة صغيرة داخل Explorer. الاختصار Ctrl+Shift+Win+M يطفئه
+Glass menus are off = قوائم الزجاج متوقفة
+Explorer restarted, so they were turned off = أعاد Explorer التشغيل فأُطفئت
 Clipboard shelf = رف الحافظة
 Your last 10 copies, one click to copy again (kept in memory only) = آخر 10 عناصر منسوخة، بنقرة واحدة تنسخها مجددًا (في الذاكرة فقط)
 

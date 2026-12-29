@@ -4,6 +4,7 @@
 
 // translations, UTF-8 (see src/L10n.h)
 LANG_AR RCDATA "../lang/ar-EG.lang"
+MENUTAP RCDATA "GlassIslandMenus.dll"  // built from hook/MenuTap.cpp
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION 1,0,0,0

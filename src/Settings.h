@@ -84,6 +84,8 @@ struct Settings {
     bool barAllMonitors = true;    // a top bar on every monitor
     bool wallpaperAccent = true;   // accent colour taken from the wallpaper
     bool clipHistory = true;       // clipboard shelf in the island (memory only)
+    bool restyleMenus = false;     // our look on Explorer's right-click menus (loads a library into Explorer)
+    bool debugMenus = false;       // [Debug] Menus=1: the library logs the elements it sees
     bool dockFollowMouse = true;   // the dock moves to the monitor whose bottom edge you touch
     int liteMode = 1;              // 0 off, 1 when battery saver is on, 2 always
     int theme = 0;                 // 0 follow Windows, 1 dark, 2 light

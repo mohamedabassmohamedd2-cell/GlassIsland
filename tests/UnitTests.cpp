@@ -1,4 +1,5 @@
 #include "../src/Secret.h"
+#include "MenuHookShared.h"
 #include "Convert.h"
 #include "LiveJson.h"
 #include "LauncherSearch.h"
@@ -33,6 +34,15 @@ void Check(bool condition, const char* name) {
         std::cerr << "FAIL: " << name << '\n';
         ++failures;
     }
+}
+
+void TestMenuHook() {
+    const std::wstring now = MenuHook::ExplorerIdentity(100, 5000);
+    Check(!MenuHook::ShouldAutoDisable(L"", now), "menus: clean start stays on");
+    Check(!MenuHook::ShouldAutoDisable(now, now), "menus: same Explorer stays on");
+    Check(MenuHook::ShouldAutoDisable(MenuHook::ExplorerIdentity(99, 1000), now), "menus: Explorer restarted turns off");
+    Check(MenuHook::ShouldAutoDisable(MenuHook::ExplorerIdentity(100, 1000), now), "menus: reused pid turns off");
+    Check(MenuHook::BuildId("a", 1) != MenuHook::BuildId("b", 1), "menus: build id follows the bytes");
 }
 
 void TestConvert() {
@@ -475,6 +485,7 @@ void TestFocusAllowList() {
 }
 
 int main() {
+    TestMenuHook();
     TestConvert();
     TestSettingsValues();
     TestSettingsIni();

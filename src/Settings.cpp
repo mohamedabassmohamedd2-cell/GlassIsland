@@ -263,6 +263,8 @@ bool Settings::LoadValues() {
     islandEffects = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Island", L"Effects", 1, path.c_str())), 0, 1);
     look = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Appearance", L"Look", 0, path.c_str())), 0, 1);
     clipHistory = ReadBool(L"Clipboard", L"History", true, path);
+    restyleMenus = ReadBool(L"Explorer", L"RestyleMenus", false, path);
+    debugMenus = ReadBool(L"Debug", L"Menus", false, path);
     dockFollowMouse = ReadBool(L"Dock", L"FollowMouse", true, path);
     liteMode = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Performance", L"LiteMode", 1, path.c_str())), 0, 2);
     theme = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Appearance", L"Theme", 0, path.c_str())), 0, 2);
@@ -329,7 +331,7 @@ bool Settings::LoadValues() {
     replaceTaskbar = true;
     taskbarButtons = true;
     if (s_safeMode) {  // after a crash loop: nothing that hooks, replaces or shades
-        replaceTaskbar = false;
+        replaceTaskbar = restyleMenus = false;
         launcherWinKey = ccWinA = ncWinN = taskbarButtons = false;
         hotTL = hotTR = hotBL = hotBR = 0;
         dockFollowMouse = false;

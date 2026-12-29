@@ -27,6 +27,8 @@
 namespace {
 enum : UINT { ID_SHOW = 100, ID_STARTUP, ID_EDIT, ID_RELOAD, ID_EXIT, ID_SCREENSHOTS, ID_SETTINGS,
               ID_LEAVE_SAFE };
+constexpr int kHotkeyMenus = 90;   // Ctrl+Shift+Win+M: Windows' right-click menus back to stock
+constexpr UINT_PTR kTimerMenus = 90, kTimerMenusLoaded = 91;
 constexpr int kHotkeyRescue = 1;  // Ctrl+Shift+Win+T: bring the Windows taskbar back
 constexpr int kHotkeyText = 2, kHotkeyColor = 3;  // Win+Shift+T / Win+Shift+C (if nothing else has them)
 constexpr int kHotkeyMic = 4;                     // Ctrl+Alt+M: mute the microphone everywhere
@@ -78,6 +80,10 @@ App::~App() {
     if (m_host) WTSUnRegisterSessionNotification(m_host);
     AppBarAsync::Shutdown();  // pending reservations first, then the bars remove theirs
     SetReplaceMode(false);  // never leave the user without a taskbar
+    if (m_menus.Running()) {
+        m_menus.Stop();
+        ArmExplorerMenus(L"");
+    }
     for (HPOWERNOTIFY& h : m_powerNotify)
         if (h) UnregisterPowerSettingNotification(h);
 }
@@ -129,6 +135,8 @@ bool App::Init(HINSTANCE instance) {
     UpdateClipboard();
     TaskbarShell::RecoverFromPreviousRun();  // a crash or kill last time left Windows' taskbar hidden
     RegisterHotKey(m_host, kHotkeyRescue, MOD_CONTROL | MOD_SHIFT | MOD_WIN | MOD_NOREPEAT, 'T');
+    if (!RegisterHotKey(m_host, kHotkeyMenus, MOD_CONTROL | MOD_SHIFT | MOD_WIN | MOD_NOREPEAT, 'M'))
+        Log(L"Ctrl+Shift+Win+M is taken: turn glass menus off in Settings");
     if (!RegisterHotKey(m_host, kHotkeyText, MOD_SHIFT | MOD_WIN | MOD_NOREPEAT, 'T')) Log(L"Win+Shift+T is taken: Text Extractor from the launcher only");
     if (!RegisterHotKey(m_host, kHotkeyMic, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'M') &&
         !RegisterHotKey(m_host, kHotkeyMic, MOD_CONTROL | MOD_SHIFT | MOD_ALT | MOD_NOREPEAT, 'M'))
@@ -852,6 +860,60 @@ void App::ApplySettings() {
     m_settingsWnd.Refresh();  // re-tint its frame if the theme changed; controls follow the values
     SetReplaceMode(m_settings.replaceTaskbar);
     ConfigureGlass();
+    UpdateExplorerMenus();
+}
+
+void App::ArmExplorerMenus(const std::wstring& explorer) {
+    IniWrite(L"Explorer", L"Armed", explorer.c_str(), m_settings.path.c_str());
+}
+
+void App::UpdateExplorerMenus() {
+    KillTimer(m_host, kTimerMenus);
+    if (!m_settings.restyleMenus) {
+        if (m_menus.Running()) m_menus.Stop();
+        if (!Crash::SafeMode()) ArmExplorerMenus(L"");
+        return;
+    }
+    const auto byte = [](float v) { return static_cast<uint32_t>(v * 255.f + 0.5f); };
+    const uint32_t accent = byte(Theme::g_accent[0]) << 16 | byte(Theme::g_accent[1]) << 8 | byte(Theme::g_accent[2]);
+    if (!m_menus.Running()) {
+        const std::wstring explorer = ExplorerMenus::CurrentExplorer();
+        if (explorer.empty()) {  // no desktop yet (sign-in): try again shortly
+            SetTimer(m_host, kTimerMenus, 5000, nullptr);
+            return;
+        }
+        wchar_t armed[64]{};
+        GetPrivateProfileStringW(L"Explorer", L"Armed", L"", armed, 64, m_settings.path.c_str());
+        if (MenuHook::ShouldAutoDisable(armed, explorer)) {
+            TurnOffExplorerMenus(true);
+            return;
+        }
+        ArmExplorerMenus(explorer);  // written before loading, so a crash from here on is noticed
+    }
+    const bool wasRunning = m_menus.Running();
+    if (!m_menus.Start(m_host, WM_APP_EXPLORERGONE, accent, m_settings.debugMenus)) {
+        Log(L"Explorer menus: could not start");
+        ArmExplorerMenus(L"");
+    } else if (!wasRunning) {
+        SetTimer(m_host, kTimerMenusLoaded, 10000, nullptr);
+    }
+}
+
+void App::TurnOffExplorerMenus(bool tell) {
+    m_menus.Stop();
+    KillTimer(m_host, kTimerMenus);
+    m_settings.restyleMenus = false;
+    IniWrite(L"Explorer", L"RestyleMenus", L"0", m_settings.path.c_str());
+    ArmExplorerMenus(L"");
+    m_settingsWnd.Refresh();
+    Log(L"Explorer menus: turned off%s", tell ? L" (Explorer restarted)" : L"");
+    if (tell) {
+        IslandActivity a;
+        a.kind = IslandActivity::System;
+        a.title = L10n::Tr(L"Glass menus are off");
+        a.sub = L10n::Tr(L"Explorer restarted, so they were turned off");
+        m_island.ShowActivity(a);
+    }
 }
 
 void App::RunActivityAction(const IslandActivity& a, const std::wstring& action) {
@@ -931,6 +993,7 @@ void App::ReleaseAppBars() {
         }
         m_island.ShowActivity(a);
     }
+    UpdateExplorerMenus();
 }
 
 void App::UpdateHotCorners() {
@@ -1266,13 +1329,30 @@ LRESULT App::HandleHost(UINT msg, WPARAM wp, LPARAM lp) {
             StartTool(wp == kHotkeyText ? 0 : 1);
             return 0;
         }
+        if (wp == kHotkeyMenus) {
+            TurnOffExplorerMenus(false);
+            return 0;
+        }
         if (wp == kHotkeyRescue && m_settings.replaceTaskbar) {
             m_settings.replaceTaskbar = false;  // for now only: the next start replaces it again
             ApplySettings();
         }
         return 0;
+    case WM_QUERYENDSESSION:
+        m_sessionEnding = true;
+        return TRUE;
     case WM_ENDSESSION:
-        if (wp) SetReplaceMode(false);  // sign-out / shutdown: leave Explorer as we found it
+        m_sessionEnding = wp != 0;
+        if (wp) {
+            SetReplaceMode(false);  // sign-out / shutdown: leave Explorer as we found it
+            if (m_menus.Running()) {
+                m_menus.Stop();
+                ArmExplorerMenus(L"");
+            }
+        }
+        return 0;
+    case WM_APP_EXPLORERGONE:
+        if (!m_sessionEnding && m_menus.Running()) TurnOffExplorerMenus(true);
         return 0;
     case WM_POWERBROADCAST:
         if (wp == PBT_POWERSETTINGCHANGE && lp)
@@ -1356,6 +1436,15 @@ LRESULT App::HandleHost(UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     case WM_TIMER:
+        if (wp == kTimerMenus) {
+            UpdateExplorerMenus();
+            return 0;
+        }
+        if (wp == kTimerMenusLoaded) {
+            KillTimer(m_host, kTimerMenusLoaded);
+            m_menus.FinishLoad();
+            return 0;
+        }
         if (wp == kTimerCall) {
             CallTick();
             return 0;
