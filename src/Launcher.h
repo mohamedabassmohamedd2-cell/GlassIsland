@@ -132,6 +132,8 @@ private:
     D2D1_RECT_F QuickLookRect() const;
     void ShowPowerMenu(POINT pt);
     void ActivateHit(const Hit& h);
+    int m_resultTop = 0;  // Orbit: first result shown
+    void ShowSelected();  // scrolls so the selection is visible and moves the highlight there
     void MoveSelection(int delta);
 
     // drawing

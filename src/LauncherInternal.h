@@ -17,6 +17,7 @@ inline constexpr UINT_PTR kTimerCaret = 1, kTimerFiles = 2, kTimerHide = 3;
 // Layout, in DIP. The panel sits inside a transparent margin that holds its shadow.
 inline constexpr float kW = 720.f, kH = 640.f, kM = 40.f, kR = 28.f;
 inline constexpr int kCols = 6, kMaxPins = 18, kMaxRecentShown = 6, kMaxRows = 9;
+inline constexpr int kOrbitRows = 6;  // results the Start menu shows at once; the rest scroll
 inline constexpr float kCellW = (kW - 48.f) / kCols, kCellH = 88.f;
 inline constexpr float kTop = 88.f, kFoot = 64.f, kBottom = kH - kFoot;
 inline constexpr float kListTop = 120.f, kRowH = 52.f, kLetterH = 30.f;

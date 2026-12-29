@@ -255,6 +255,38 @@ void LauncherData::ThreadMain() {
     CoUninitialize();
 }
 
+// Games and tools often put a shortcut on the desktop and nothing in Start: list those too.
+static void AddDesktopShortcuts(std::vector<AppEntry>& apps) {
+    ComPtr<IShellLinkW> link;
+    ComPtr<IPersistFile> file;
+    if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link))) ||
+        FAILED(link.As(&file)))
+        return;
+    for (const KNOWNFOLDERID& folder : {FOLDERID_Desktop, FOLDERID_PublicDesktop}) {
+        PWSTR raw = nullptr;
+        if (FAILED(SHGetKnownFolderPath(folder, 0, nullptr, &raw))) continue;
+        const std::wstring dir = Take(raw);
+        WIN32_FIND_DATAW fd;
+        HANDLE find = FindFirstFileW((dir + L"\\*.lnk").c_str(), &fd);
+        if (find == INVALID_HANDLE_VALUE) continue;
+        do {
+            const std::wstring path = dir + L"\\" + fd.cFileName;
+            if (FAILED(file->Load(path.c_str(), STGM_READ))) continue;
+            wchar_t target[MAX_PATH * 2]{};
+            if (FAILED(link->GetPath(target, ARRAYSIZE(target), nullptr, SLGP_RAWPATH)) || !EndsWithI(target, L".exe")) continue;
+            std::wstring name = fd.cFileName;
+            name.resize(name.size() - 4);
+            AppEntry e{name, path};
+            e.lower = Lower(name);
+            if (e.lower.rfind(L"uninstall", 0) == 0 ||
+                std::any_of(apps.begin(), apps.end(), [&](const AppEntry& a) { return a.lower == e.lower; }))
+                continue;
+            apps.push_back(std::move(e));
+        } while (FindNextFileW(find, &fd));
+        FindClose(find);
+    }
+}
+
 void LauncherData::DoApps() {
     std::vector<AppEntry> apps;
     ComPtr<IShellItem> folder;
@@ -281,6 +313,7 @@ void LauncherData::DoApps() {
         e.lower = Lower(e.name);
         apps.push_back(std::move(e));
     }
+    AddDesktopShortcuts(apps);
     std::sort(apps.begin(), apps.end(), [](const AppEntry& a, const AppEntry& b) {
         return CompareStringEx(LOCALE_NAME_USER_DEFAULT, LINGUISTIC_IGNORECASE, a.name.c_str(), -1, b.name.c_str(), -1,
                                nullptr, nullptr, 0) == CSTR_LESS_THAN;
@@ -362,7 +395,9 @@ void LauncherData::DoIcons(const Task& t) {
         ComPtr<IShellItem> item;
         HRESULT hr;
         SIIGBF flags = SIIGBF_ICONONLY;
-        if (!key.compare(0, 4, L"app:"))
+        if (!key.compare(0, 4, L"app:") && IsShortcutApp(key))
+            hr = SHCreateItemFromParsingName(key.c_str() + 4, nullptr, IID_PPV_ARGS(&item));
+        else if (!key.compare(0, 4, L"app:"))
             hr = SHCreateItemInKnownFolder(FOLDERID_AppsFolder, KF_FLAG_DEFAULT, key.c_str() + 4, IID_PPV_ARGS(&item));
         else if (!key.compare(0, 4, L"pic:")) {
             hr = SHCreateItemFromParsingName(key.c_str() + 4, nullptr, IID_PPV_ARGS(&item));

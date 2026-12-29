@@ -26,6 +26,10 @@ struct IconPixels {
 };
 bool BitmapToPixels(HBITMAP hbm, IconPixels& out);
 
+// A desktop shortcut listed as an app: its id is the .lnk itself, not a Start-menu id.
+inline bool IsShortcutApp(const std::wstring& id) { return id.size() > 4 && !_wcsicmp(id.c_str() + id.size() - 4, L".lnk"); }
+inline std::wstring AppTarget(const std::wstring& id) { return IsShortcutApp(id) ? id : L"shell:AppsFolder\\" + id; }
+
 class LauncherData {
 public:
     enum : WPARAM { kApps = 1, kIcons, kFiles, kRecent };

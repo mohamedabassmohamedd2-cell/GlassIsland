@@ -19,6 +19,10 @@ struct Job {
 };
 
 void Execute(const Job& j) {
+    if (j.app && j.file.size() > 4 && !_wcsicmp(j.file.c_str() + j.file.size() - 4, L".lnk")) {  // a desktop shortcut
+        ShellExecuteW(nullptr, j.admin ? L"runas" : L"open", j.file.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        return;
+    }
     if (j.app) {
         ComPtr<IShellItem> item;
         PIDLIST_ABSOLUTE pidl = nullptr;

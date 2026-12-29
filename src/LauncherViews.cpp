@@ -276,7 +276,7 @@ constexpr wchar_t kChipGlyphs[] = {0xE71D, 0xE8B7, 0xE713, 0xE90F, 0xE774};
 // The height never changes while it is open, so the field never jumps as you type.
 constexpr float kOrbitW = 384.f, kOrbitPad = 12.f, kOrbitR = 16.f, kOrbitHeadH = 36.f, kOrbitChipH = 26.f,
                 kOrbitTileH = 62.f, kOrbitGap = 6.f, kOrbitBarH = 42.f, kOrbitRecentRowH = 38.f;
-constexpr int kOrbitCols = 4, kOrbitGridRows = 3, kOrbitMaxRows = 6;
+constexpr int kOrbitCols = 4, kOrbitGridRows = 3, kOrbitMaxRows = kOrbitRows;
 constexpr float kOrbitHeadT = kOrbitPad, kOrbitChipT = kOrbitHeadT + kOrbitHeadH + 8.f,
                 kOrbitBodyT = kOrbitChipT + kOrbitChipH + 8.f,
                 kOrbitGridH = kOrbitGridRows * kOrbitTileH + (kOrbitGridRows - 1) * kOrbitGap,
@@ -502,10 +502,10 @@ void Launcher::BuildHitsSpot() {
             }
             return;
         }
-        const int rows = std::min(static_cast<int>(m_results.size()), kOrbitMaxRows);
+        const int rows = std::min(static_cast<int>(m_results.size()) - m_resultTop, kOrbitMaxRows);
         const float y0 = g.body.top + 2.f;
         for (int i = 0; i < rows; ++i)
-            m_hits.push_back({Part::Result, i, {p.left + 8.f, y0 + i * kRowH, p.right - 8.f, y0 + (i + 1) * kRowH}});
+            m_hits.push_back({Part::Result, m_resultTop + i, {p.left + 8.f, y0 + i * kRowH, p.right - 8.f, y0 + (i + 1) * kRowH}});
         return;
     }
     m_hits.push_back({Part::Search, 0, {p.left, p.top, p.right, p.top + kSpotBarH}});

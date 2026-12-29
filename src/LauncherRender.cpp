@@ -171,9 +171,18 @@ void Launcher::DrawResults(float al, float width) {
     if (m_results.empty()) return;
     m_solid->SetColor(White(0.12f * al));
     m_ctx->FillRoundedRectangle(Theme::Round({{24.f, m_selY.value, width - 12.f, m_selY.value + kRowH}, 12.f, 12.f}), m_solid.Get());
-    for (int i = 0; i < static_cast<int>(m_results.size()); ++i) {
+    const int count = static_cast<int>(m_results.size());
+    const int first = Orbit() ? std::clamp(m_resultTop, 0, std::max(0, count - 1)) : 0;
+    const int last = Orbit() ? std::min(count, first + kOrbitRows) : count;
+    if (Orbit() && count > kOrbitRows) {  // where the list is: a thin thumb at the right edge
+        const float track = kOrbitRows * kRowH, h = std::max(24.f, track * kOrbitRows / count);
+        const float y = kTop + (track - h) * first / (count - kOrbitRows);
+        m_solid->SetColor(White(0.22f * al));
+        m_ctx->FillRoundedRectangle(Theme::Round({{width - 10.f, y, width - 7.f, y + h}, 1.5f, 1.5f}), m_solid.Get());
+    }
+    for (int i = first; i < last; ++i) {
         const Result& r = m_results[i];
-        const float y = kTop + i * kRowH;
+        const float y = kTop + (i - first) * kRowH;
         const D2D1_RECT_F ic{38.f, y + 10.f, 70.f, y + 42.f};
         if (r.swatch >= 0) {  // a colour: the colour itself
             m_solid->SetColor(D2D1::ColorF((r.swatch >> 16) / 255.f, (r.swatch >> 8 & 255) / 255.f, (r.swatch & 255) / 255.f, al));

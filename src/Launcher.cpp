@@ -693,6 +693,7 @@ void Launcher::RebuildResults() {
     m_results.clear();
     m_inActions = false;
     m_baseResults.clear();
+    m_resultTop = 0;
     if (m_query.empty()) {
         if (m_qlA.target > 0.f) CloseQuickLook();
         return;
@@ -792,7 +793,7 @@ void Launcher::RebuildResults() {
     };
     if (scope == Scope::All) for (const ToolEntry& t : kTools) {
         const float sc = std::max(LauncherSearch::Score(Lower(t.name), q), LauncherSearch::Score(t.keys, q) * 0.95f);
-        if (sc > 0.f) m_results.push_back({Kind::Tool, t.name, t.sub, L"", std::to_wstring(t.id), t.glyph, sc});
+        if (sc >= 50.f) m_results.push_back({Kind::Tool, t.name, t.sub, L"", std::to_wstring(t.id), t.glyph, sc});
     }
 
     std::vector<Result> apps, settings, files;
@@ -822,7 +823,9 @@ void Launcher::RebuildResults() {
                              (f.isDir ? L"Folder  ·  " : L"") + ShortFolder(f.folder), f.path, f.path, 0, 0});
 
     // Room for kMaxRows rows; the web row is always last.
-    const int room = kMaxRows - 1 - static_cast<int>(m_results.size());
+    // Orbit scrolls, so it lists every match; the other styles have room for kMaxRows rows.
+    const int maxRows = Orbit() ? 200 : kMaxRows;
+    const int room = maxRows - 1 - static_cast<int>(m_results.size());
     int nFiles = std::min<int>(static_cast<int>(files.size()), 3);
     int nSettings = std::min<int>(static_cast<int>(settings.size()), 2);
     int nApps = std::min<int>(static_cast<int>(apps.size()), room - nFiles - nSettings);
@@ -857,7 +860,7 @@ void Launcher::RebuildResults() {
         }
         std::stable_sort(marks.begin(), marks.end(), [](const Result& a, const Result& b) { return a.score > b.score; });
         const int nMarks = std::min<int>(static_cast<int>(marks.size()),
-                                         std::max(0, kMaxRows - 1 - static_cast<int>(m_results.size())));
+                                         std::max(0, maxRows - 1 - static_cast<int>(m_results.size())));
         m_results.insert(m_results.end(), marks.begin(), marks.begin() + std::min(nMarks, 2));
     }
 
@@ -877,9 +880,8 @@ void Launcher::RebuildResults() {
                         m_results.begin() + static_cast<std::ptrdiff_t>(before), m_results.end());
         }
     }
-    if (Orbit() && m_results.size() > 6) m_results.erase(m_results.begin() + 6, m_results.end());  // Orbit shows a short list: what it shows is what you can pick
     m_sel = m_results.empty() ? 0 : std::clamp(m_sel, 0, static_cast<int>(m_results.size()) - 1);
-    m_selY.target = kTop + m_sel * kRowH;
+    ShowSelected();
     UpdateLivePreview();
 }
 
@@ -1000,16 +1002,28 @@ void Launcher::CloseActions() {
     m_baseResults.clear();
     m_inActions = false;
     m_sel = std::clamp(m_baseSel, 0, std::max(0, static_cast<int>(m_results.size()) - 1));
-    m_selY.target = kTop + m_sel * kRowH;
+    ShowSelected();
     UpdateLivePreview();
     Kick();
+}
+
+void Launcher::ShowSelected() {
+    const int count = static_cast<int>(m_results.size());
+    if (Orbit()) {
+        m_resultTop = std::clamp(m_resultTop, std::max(0, m_sel - kOrbitRows + 1), std::max(0, m_sel));
+        m_resultTop = std::clamp(m_resultTop, 0, std::max(0, count - kOrbitRows));
+        BuildHits();
+    } else {
+        m_resultTop = 0;
+    }
+    m_selY.target = kTop + (m_sel - m_resultTop) * kRowH;
 }
 
 void Launcher::MoveSelection(int delta) {
     if (m_results.empty()) return;
     const int n = static_cast<int>(m_results.size());
     m_sel = (m_sel + delta + n) % n;
-    m_selY.target = kTop + m_sel * kRowH;
+    ShowSelected();
     UpdateLivePreview();
     Kick();
 }
@@ -1053,7 +1067,7 @@ void Launcher::Activate(const Result& r) {
             const std::wstring id = r.target.substr(6);
             if (what == 1 || what == 2) LaunchApp(id, what == 2);
             else if (what == 3) TogglePin(id);
-            else if (what == 4 && onAddToDock) onAddToDock(L"shell:AppsFolder\\" + id);
+            else if (what == 4 && onAddToDock) onAddToDock(AppTarget(id));
         } else if (r.target.rfind(L"clipact:", 0) == 0 && r.target.size() > 10) {
             const int what = r.target[8] - L'0', index = _wtoi(r.target.c_str() + 10);
             const HWND target = m_prevFg;
@@ -1115,7 +1129,7 @@ void Launcher::ShowAppMenu(const std::wstring& id, POINT pt) {
     } else if (cmd == 3) {
         TogglePin(id);
     } else if (cmd == 7) {
-        if (onAddToDock) onAddToDock(L"shell:AppsFolder\\" + id);
+        if (onAddToDock) onAddToDock(AppTarget(id));
     } else if (cmd == 4) {
         ShellAsync::Open(L"open", L"shell:AppsFolder", nullptr, nullptr, SW_SHOWNORMAL);
     } else if (cmd == 5 || cmd == 6) {
@@ -1465,7 +1479,7 @@ LRESULT Launcher::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         m_hoverIndex = index;
         if (part == Part::Result) {
             m_sel = index;
-            m_selY.target = kTop + index * kRowH;
+            m_selY.target = kTop + (index - m_resultTop) * kRowH;
             UpdateLivePreview();
             m_hlA.target = 0.f;
         } else if (h && part != Part::Search) {
@@ -1636,6 +1650,19 @@ LRESULT Launcher::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
     }    case WM_MOUSEWHEEL:
     case WM_MOUSEHWHEEL:
         if (QlOwnsInput()) return 0;
+        if (Orbit() && !m_query.empty() && msg == WM_MOUSEWHEEL) {  // scroll the results
+            const int count = static_cast<int>(m_results.size());
+            const int step = GET_WHEEL_DELTA_WPARAM(wp) > 0 ? -1 : 1;
+            const int top = std::clamp(m_resultTop + step, 0, std::max(0, count - kOrbitRows));
+            if (top != m_resultTop) {
+                m_resultTop = top;
+                m_sel = std::clamp(m_sel, top, std::min(count, top + kOrbitRows) - 1);
+                ShowSelected();
+                UpdateLivePreview();
+                Kick();
+            }
+            return 0;
+        }
         if (Orbit() && SpotMode() && m_orbitAll && m_query.empty()) {  // scroll the All apps list
             if (msg == WM_MOUSEWHEEL)
                 m_scroll.target = std::clamp(m_scroll.target - GET_WHEEL_DELTA_WPARAM(wp) / 120.f * 120.f, 0.f, OrbitAllMaxScroll());
