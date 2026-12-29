@@ -221,15 +221,16 @@ void TopBar::Show(bool show) {
 }
 
 void TopBar::ApplyVisibility() {
-    const bool fs = m_fullscreen || m_fsApp || m_maxApp;
-    if (!fs) m_peek = false;
-    if (m_userShown && fs) {
+    // Over a maximized window the edge brings it back; over a game or full-screen video nothing does.
+    const bool fs = m_maxApp && !m_startOpen;
+    if (!fs || m_fsApp) m_peek = false;
+    if (m_userShown && fs && !m_fsApp) {
         SetTimer(m_hwnd, kTimerReveal, 50, nullptr);  // watch the top edge while a fullscreen app is in front
     } else {
         KillTimer(m_hwnd, kTimerReveal);
         m_edgeTicks = m_awayTicks = 0;
     }
-    const bool visible = m_userShown && (!fs || m_peek);
+    const bool visible = m_userShown && !m_fsApp && (!fs || m_peek);
     if (m_backdrop && m_bdTarget >= 0) m_backdrop->SetActive(m_bdTarget, visible);
     const bool shown = IsWindowVisible(m_hwnd) != FALSE;
     if (visible) {
@@ -1290,12 +1291,8 @@ LRESULT TopBar::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case kMsgAppBar:
         if (wp == ABN_FULLSCREENAPP) {
-            // Our own full-screen surfaces (the start menu's click-catcher) are not a full-screen app.
-            DWORD pid = 0;
-            GetWindowThreadProcessId(GetForegroundWindow(), &pid);
-            if (lp != 0 && pid == GetCurrentProcessId()) return 0;
-            m_fullscreen = lp != 0;
-            ApplyVisibility();
+            // Only a hint: Explorer also reports the bare desktop as "full screen", which left
+            // the pill hidden there. The app's own detection decides (SetFullscreen).
             if (onFullscreenHint) onFullscreenHint();
         } else if (wp == ABN_POSCHANGED) {
             Layout();

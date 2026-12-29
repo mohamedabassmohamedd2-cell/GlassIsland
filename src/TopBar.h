@@ -47,6 +47,11 @@ public:
         m_fsApp = on;
         if (m_hwnd) ApplyVisibility();
     }
+    void SetStartOpen(bool on) {  // the Start menu is up: the pill shows with the dock
+        if (on == m_startOpen) return;
+        m_startOpen = on;
+        if (m_hwnd) ApplyVisibility();
+    }
     void SetMaximized(bool on) {  // a maximized window on this monitor (with "hide when maximized")
         if (m_maxApp == on) return;
         m_maxApp = on;
@@ -185,7 +190,7 @@ private:
     bool m_tracking = false;
     RECT m_lastRgn{}, m_lastWin{};
 
-    bool m_appBar = false, m_userShown = false, m_fullscreen = false, m_fsApp = false, m_maxApp = false;
+    bool m_appBar = false, m_userShown = false, m_startOpen = false, m_fsApp = false, m_maxApp = false;
     bool m_secondary = false;
     LONG m_screenL = 0;  // monitor's left edge (pixels)
     HMONITOR m_monitor = nullptr;
