@@ -5,6 +5,7 @@ A Dynamic Island and liquid-glass taskbar for Windows 11, written in native C++
 engine, and it draws 0 frames when nothing moves.
 
 ## Unreleased
+- **Panels no longer get stuck open** after closing and reopening them quickly: they also close when another program takes the foreground.
 - **Wi-Fi and Bluetooth** each open from their own card. **Notifications** arrive one after another, a stack fans out of its top card, and cards have a larger icon.
 - **Quick settings**: Wi-Fi and Bluetooth are two separate cards.
 - **Clearer selection**: the item you are on has an accent tint and outline in the Start menu, search results, Quick settings and Settings. Quick settings pages slide in from the side.

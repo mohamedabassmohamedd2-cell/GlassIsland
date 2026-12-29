@@ -10,6 +10,7 @@ HWND App::s_fsHost = nullptr;
 void CALLBACK App::OnForeground(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD) {
     // a game takes a moment to switch to its fullscreen size: check now and shortly after
     if (s_fsHost) PostMessageW(s_fsHost, WM_APP_FULLSCREEN, 0, 0);
+    if (s_fsHost) PostMessageW(s_fsHost, WM_APP_FOCUSLEFT, 0, 0);
     if (s_fsHost) SetTimer(s_fsHost, kTimerFullscreen, 700, nullptr);
     if (s_fsHost) SetTimer(s_fsHost, kTimerMaximized, 120, nullptr);
 }

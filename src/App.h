@@ -44,6 +44,7 @@ constexpr UINT WM_APP_PRIVACY = WM_APP + 7;   // wParam bit0 camera, bit1 microp
 constexpr UINT WM_APP_TRAYICONS = WM_APP + 9; // tray host: icons added/changed/removed
 constexpr UINT WM_APP_HOTCORNER = WM_APP + 12;  // HotCorners: cursor reached corner wParam
 constexpr UINT WM_APP_FULLSCREEN = WM_APP + 15;
+constexpr UINT WM_APP_FOCUSLEFT = WM_APP + 71;  // another program took the foreground
 constexpr UINT WM_APP_DOCKEDGE = WM_APP + 16;   // cursor reached a monitor's bottom edge (wParam HMONITOR)
 constexpr UINT WM_APP_DISPLAY = WM_APP + 17;
 constexpr UINT WM_APP_MOVED = WM_APP + 19;      // a window was dropped after a drag (wParam HWND)

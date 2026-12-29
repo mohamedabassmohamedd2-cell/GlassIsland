@@ -1189,6 +1189,18 @@ LRESULT App::HandleHost(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_APP_FULLSCREEN:
         CheckFullscreen();
         return 0;
+    case WM_APP_FOCUSLEFT: {
+        // A panel closes when it stops being the active window, but one reopened right after
+        // closing does not always get that message and stayed on screen. This does not depend on it.
+        DWORD pid = 0;
+        GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+        if (pid && pid != GetCurrentProcessId()) {
+            m_launcher.Close();
+            m_cc.Close();
+            m_nc.Close();
+        }
+        return 0;
+    }
     case WM_APP_TRAYSTART:
         if (m_replacing) m_trayHost.Start(m_host, WM_APP_TRAYICONS);  // apps re-add their icons to us
         return 0;
