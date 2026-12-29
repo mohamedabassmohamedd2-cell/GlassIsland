@@ -169,8 +169,15 @@ void Launcher::DrawAllApps(float x0, float al) {
 
 void Launcher::DrawResults(float al, float width) {
     if (m_results.empty()) return;
-    m_solid->SetColor(White(0.12f * al));
-    m_ctx->FillRoundedRectangle(Theme::Round({{24.f, m_selY.value, width - 12.f, m_selY.value + kRowH}, 12.f, 12.f}), m_solid.Get());
+    {  // the selected result: accent tint and outline, with a bar at its start
+        const D2D1_RECT_F sel{24.f, m_selY.value, width - 12.f, m_selY.value + kRowH};
+        m_solid->SetColor(Theme::Accent(0.30f * al));
+        m_ctx->FillRoundedRectangle(Theme::Round({sel, 12.f, 12.f}), m_solid.Get());
+        m_solid->SetColor(Theme::Accent(0.95f * al));
+        m_ctx->DrawRoundedRectangle(Theme::Round({sel, 12.f, 12.f}), m_solid.Get(), 1.5f);
+        m_ctx->FillRoundedRectangle(Theme::Round({{sel.left + 4.f, sel.top + 14.f, sel.left + 7.f, sel.bottom - 14.f}, 1.5f, 1.5f}),
+                                    m_solid.Get());
+    }
     const int count = static_cast<int>(m_results.size());
     const int first = Orbit() ? std::clamp(m_resultTop, 0, std::max(0, count - 1)) : 0;
     const int last = Orbit() ? std::min(count, first + kOrbitRows) : count;

@@ -1221,7 +1221,13 @@ void ControlCenter::Render() {
             if (m_page == Page::Sound) DrawSoundBody(r, collapsed);
             else DrawConn(r, collapsed);
         }
-        if (expanded > 0.01f) DrawPage(r, expanded);
+        if (expanded > 0.01f) {
+            D2D1_MATRIX_3X2_F still;
+            m_ctx->GetTransform(&still);
+            m_ctx->SetTransform(D2D1::Matrix3x2F::Translation((1.f - e) * 90.f, 0.f) * still);
+            DrawPage(r, expanded);
+            m_ctx->SetTransform(still);
+        }
         m_ctx->PopAxisAlignedClip();
     }
 
@@ -1229,10 +1235,10 @@ void ControlCenter::Render() {
         const D2D1_RECT_F hr{m_hvL.value, m_hvT.value, m_hvR.value, m_hvB.value};
         const float rad = std::min(14.f, (hr.bottom - hr.top) / 2);
         const float k = std::min(m_hvA.value, 1.f) * a;
-        m_solid->SetColor(White(0.07f * k));
+        m_solid->SetColor(Theme::Accent(0.20f * k));
         m_ctx->FillRoundedRectangle(Theme::Round({hr, rad, rad}), m_solid.Get());
-        m_solid->SetColor(White(0.10f * k));
-        m_ctx->DrawRoundedRectangle(Theme::Round({hr, rad, rad}), m_solid.Get(), 1.f);
+        m_solid->SetColor(Theme::Accent(0.95f * k));
+        m_ctx->DrawRoundedRectangle(Theme::Round({hr, rad, rad}), m_solid.Get(), 1.5f);
     }
 
     m_ctx->SetTransform(D2D1::Matrix3x2F::Identity());

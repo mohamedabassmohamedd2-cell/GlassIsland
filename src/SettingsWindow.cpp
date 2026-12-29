@@ -266,7 +266,7 @@ void SettingsWindow::LayoutTab() {
 float SettingsWindow::MaxScroll() const { return std::max(0.f, m_contentH - (kH - kContentTop)); }
 
 float SettingsWindow::RowTop(const Row& r) const {
-    const float slide = (1.f - std::clamp(m_page.value, 0.f, 1.f)) * 14.f;
+    const float slide = (1.f - std::clamp(m_page.value, 0.f, 1.f)) * 32.f;
     return kContentTop + r.y - m_scroll.value + slide;
 }
 
@@ -918,7 +918,7 @@ void SettingsWindow::Render() {
 
     // sidebar: tabs with a gliding selection
     const float selTop = m_tabY.value;
-    Fill({10.f, selTop, kSide - 10.f, selTop + kTabH - 4.f}, 7.f, Ink(light ? 0.07f : 0.09f));
+    Fill({10.f, selTop, kSide - 10.f, selTop + kTabH - 4.f}, 7.f, Theme::Accent(light ? 0.22f : 0.34f));
     const float barH = 16.f;
     Fill({10.f, selTop + (kTabH - 4.f - barH) / 2, 13.f, selTop + (kTabH - 4.f + barH) / 2}, 1.5f, kBlue);
     for (int t = 0; t < kTabCount; ++t) {

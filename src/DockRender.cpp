@@ -428,8 +428,10 @@ void Dock::Render(double now) {
                 const D2D1_ROUNDED_RECT tile{{tx - base / 2 - pad, tb - base - 2.f * pad + 2.f, tx + base / 2 + pad, tb}, 6.f, 6.f};
                 m_res.solid->SetColor(White(fill * a));
                 ctx->FillRoundedRectangle(Theme::Round(tile), m_res.solid.Get());
-                if (hov > 0.01f) {
-                    m_res.solid->SetColor(White(0.10f * hov * a));
+                if (hov > 0.01f) {  // the one you are on: accent, like every other list
+                    m_res.solid->SetColor(Theme::Accent(0.24f * hov * a));
+                    ctx->FillRoundedRectangle(Theme::Round(tile), m_res.solid.Get());
+                    m_res.solid->SetColor(Theme::Accent(0.95f * hov * a));
                     ctx->DrawRoundedRectangle(Theme::Round(tile), m_res.solid.Get(), 1.f);
                 }
             }
