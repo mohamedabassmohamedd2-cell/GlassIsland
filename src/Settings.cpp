@@ -321,6 +321,9 @@ bool Settings::LoadValues() {
     barPosition = 1;
     dockEnabled = true;
     dockStyle = 1;
+    dockHide = 0;  // the dock and the status pill are the taskbar: always there,
+    dockReserveSpace = true;  // maximized windows end above them
+    barHideMaximized = false;
     launcherStyle = 3;
     liquid = false;
     nativeGlass = true;
