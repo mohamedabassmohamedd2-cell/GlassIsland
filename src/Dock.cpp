@@ -228,7 +228,7 @@ POINT Dock::PopupAnchor(const Item* it) const {
 
 void Dock::UpdateShown() {
     const int mode = m_settings.dockHide;
-    const bool want = mode == 0 || m_hovered || m_menuOpen || m_popup.IsShown() || (mode == 2 && !m_covered) ||
+    const bool want = mode == 0 || m_hovered || m_menuOpen || m_startOpen || m_popup.IsShown() || (mode == 2 && !m_covered) ||
                       (mode == 3 && !m_filled);
     const float t = want ? 1.f : 0.f;
     if (m_showA.target != t) {

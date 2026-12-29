@@ -254,6 +254,7 @@ bool App::Init(HINSTANCE instance) {
         else SendKeys({VK_LWIN});
     };
     m_launcher.onWake = [this] { Snapshot(); };
+    m_launcher.onShownChanged = [this](bool shown) { m_dock.SetStartOpen(shown); };
     m_launcher.onIdle = [this] {
         if (m_settings.trimWhenIdle) SetTimer(m_host, kTimerTrim, 8000, nullptr);
     };

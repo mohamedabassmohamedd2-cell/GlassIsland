@@ -57,6 +57,11 @@ public:
     void Refresh() { ReloadItems(); }          // re-read pinned apps
     HMONITOR Monitor() const { return m_monitor; }
     void MoveToMonitor(HMONITOR monitor);
+    void SetStartOpen(bool on) {  // the Start menu is up: an auto-hiding dock stays with it
+        if (on == m_startOpen) return;
+        m_startOpen = on;
+        if (m_hwnd) UpdateShown();
+    }
     void SetFilled(bool on) {  // a maximized / full-height window on the dock's screen (mode 3)
         if (on == m_filled) return;
         m_filled = on;
@@ -180,7 +185,7 @@ private:
     Spring m_sepA, m_tipA, m_tipX, m_showA;
     std::vector<float> m_seps;               // separator x positions between groups
     float m_bodyB = 0;                       // body bottom this frame (slides down when hidden)
-    bool m_covered = false, m_filled = false, m_menuOpen = false, m_trashFull = false;
+    bool m_covered = false, m_filled = false, m_menuOpen = false, m_startOpen = false, m_trashFull = false;
     std::wstring m_downloads;
     std::map<std::wstring, int> m_badges;
     std::map<std::wstring, std::pair<float, UINT>> m_progress;

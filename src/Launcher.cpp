@@ -539,6 +539,7 @@ void Launcher::Open() {
     else m_open.target = 1.f;
     m_caretOn = true;
     m_blinks = 0, SetTimer(m_hwnd, kTimerCaret, 530, nullptr);
+    if (onShownChanged) onShownChanged(true);
     ShowWindow(m_hwnd, SW_SHOW);
     ForceForeground();
     if (!wasShown) Tick();  // first frame before DWM shows the window
@@ -563,6 +564,7 @@ void Launcher::Warm() {
 
 void Launcher::Close() {
     if (!m_hwnd || m_open.target == 0.f) return;
+    if (onShownChanged) onShownChanged(false);
     if (Orbit() && !MotionReduced() && IsWindowVisible(m_hwnd)) {
         m_open.SetImmediate(0.f);
         m_closingOut = true;
@@ -698,6 +700,7 @@ void Launcher::RebuildResults() {
         if (m_qlA.target > 0.f) CloseQuickLook();
         return;
     }
+    m_orbitAll = false;  // typing leaves the All apps list
     std::wstring q = Lower(m_query);
     while (!q.empty() && q.back() == L' ') q.pop_back();
     while (!q.empty() && q.front() == L' ') q.erase(0, 1);
@@ -791,9 +794,10 @@ void Launcher::RebuildResults() {
          0xE8E9, 0},
         {L"Color Picker", L"tools color picker colour picker eyedropper pick color hex", L"Copy a colour from the screen", 0xE790, 1},
     };
+    std::vector<Result> tools;
     if (scope == Scope::All) for (const ToolEntry& t : kTools) {
         const float sc = std::max(LauncherSearch::Score(Lower(t.name), q), LauncherSearch::Score(t.keys, q) * 0.95f);
-        if (sc >= 50.f) m_results.push_back({Kind::Tool, t.name, t.sub, L"", std::to_wstring(t.id), t.glyph, sc});
+        if (sc >= 50.f) tools.push_back({Kind::Tool, t.name, t.sub, L"", std::to_wstring(t.id), t.glyph, sc});
     }
 
     std::vector<Result> apps, settings, files;
@@ -841,6 +845,7 @@ void Launcher::RebuildResults() {
     }
     const bool settingsFirst = !settings.empty() && (apps.empty() || settings[0].score > apps[0].score);
     auto add = [this](const std::vector<Result>& v, int n) { m_results.insert(m_results.end(), v.begin(), v.begin() + n); };
+    const size_t listStart = m_results.size();
     if (settingsFirst) {
         add(settings, nSettings);
         add(apps, nApps);
@@ -849,6 +854,11 @@ void Launcher::RebuildResults() {
         add(settings, nSettings);
     }
     add(files, nFiles);
+    if (!tools.empty()) {  // "color" puts the Color Picker first; a stray letter does not put it above apps
+        const bool first = apps.empty() || tools[0].score > apps[0].score;
+        m_results.insert(first ? m_results.begin() + static_cast<std::ptrdiff_t>(listStart) : m_results.end(), tools.begin(),
+                         tools.end());
+    }
     if (scope == Scope::All || scope == Scope::Web) {  // browser bookmarks
         LoadBookmarks();
         std::vector<Result> marks;
@@ -1284,6 +1294,7 @@ void Launcher::ActivateHit(const Hit& h) {
         return;
     }
     if (Orbit() && ((h.part == Part::Chip && h.index == 0) || h.part == Part::BackBtn)) {  // All apps, in place
+        if (h.part == Part::Chip && !m_query.empty()) SetQuery(L"");  // from a search: clear it first
         m_orbitAll = h.part == Part::Chip;
         m_scroll.SetImmediate(0.f);
         m_hoverPart = Part::None;

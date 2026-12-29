@@ -381,8 +381,10 @@ void Launcher::PlaceOrbit() {
     APPBARDATA abd{sizeof(abd)};
     if (SHAppBarMessage(ABM_GETTASKBARPOS, &abd) && abd.uEdge == ABE_BOTTOM) bottom = std::min(bottom, abd.rc.top);
     const bool fromBar = pt.y >= bottom - 4 && pt.y <= mi.rcMonitor.bottom && pt.x >= mi.rcMonitor.left && pt.x < mi.rcMonitor.right;
-    m_orbitAnchor = {fromBar ? pt.x : (mi.rcMonitor.left + mi.rcMonitor.right) / 2,
-                     bottom - static_cast<LONG>(std::lround(12.f * m_dpi / 96.f))};
+    LONG anchorY = bottom - static_cast<LONG>(std::lround(12.f * m_dpi / 96.f));
+    if (m_settings.dockEnabled)  // it stays up with the menu: stand on top of it
+        anchorY = std::min(anchorY, mi.rcMonitor.bottom - static_cast<LONG>(std::lround(BottomRowDip(m_settings) * m_dpi / 96.f)));
+    m_orbitAnchor = {fromBar ? pt.x : (mi.rcMonitor.left + mi.rcMonitor.right) / 2, anchorY};
     m_orbitPlaced = true;
     FitOrbit();
 }
