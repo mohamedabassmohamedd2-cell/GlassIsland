@@ -151,10 +151,19 @@ void NotificationCenter::Layout() {
         mi.rcWork.bottom = std::min(mi.rcWork.bottom, mi.rcMonitor.bottom - static_cast<LONG>(std::ceil(BottomRowDip(m_settings) * s)));
     else if (m_settings.replaceTaskbar)
         mi.rcWork.top = std::max(mi.rcWork.top, mi.rcMonitor.top + static_cast<LONG>(std::ceil(32.f * s)));
-    m_h = std::max(420.f, (mi.rcWork.bottom - mi.rcWork.top) / s - 16.f);  // a full-height column
+    // As tall as what is in it, up to the whole column: a mostly empty slab hid half the screen.
+    LayoutRows();
+    const float tall = std::max(420.f, (mi.rcWork.bottom - mi.rcWork.top) / s - 16.f);
+    const size_t nextRows = std::min<size_t>(m_next.size(), 3);
+    const float fixed = kPad + 44.f + 10.f + (m_hasWx ? 176.f + 8.f : 0.f) + (nextRows ? 34.f + 30.f * nextRows + 8.f : 0.f) +
+                        (CalCompact() ? kTodayH : kCalH) + kPad;
+    m_h = std::min(tall, fixed + std::max(m_contentH, 96.f));  // 96: room for "No notifications"
     const int w = static_cast<int>(std::ceil((kW + 2 * kM) * s)), h = static_cast<int>(std::ceil((m_h + 2 * kM) * s));
     const int x = mi.rcWork.right - w + static_cast<int>(std::lround((kM - 8.f) * s));
-    const int y = mi.rcWork.top + static_cast<int>(std::lround((8.f - kM) * s));
+    // it rises from the pill: bottom-anchored when the pill is at the bottom, else it hangs from the bar
+    const int y = m_settings.replaceTaskbar && BarAtBottom(m_settings)
+                      ? mi.rcWork.bottom - h + static_cast<int>(std::lround((kM - 8.f) * s))
+                      : mi.rcWork.top + static_cast<int>(std::lround((8.f - kM) * s));
     SetWindowPos(m_hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE);
     m_renderer.Resize(static_cast<UINT>(w), static_cast<UINT>(h));
     RECT wr;
@@ -172,6 +181,7 @@ void NotificationCenter::Layout() {
     m_rcWx = m_hasWx ? D2D1_RECT_F{kPad, above - 8.f - 176.f, kW - kPad, above - 8.f} : D2D1_RECT_F{};
     m_listTop = kPad + 44.f;
     m_listBottom = (m_hasWx ? m_rcWx.top : above) - 10.f;
+    LayoutRows();  // the scroll limit follows the new list area
 }
 
 void NotificationCenter::ForceForeground() {
@@ -277,7 +287,7 @@ void NotificationCenter::Pull(bool fromStore) {
     const bool compact = CalCompact();
     Regroup();
     if (compact != CalCompact()) Layout();  // the calendar folded or unfolded: the list gets / gives room
-    LayoutRows();
+    Layout();
 }
 
 void NotificationCenter::Regroup() {
@@ -387,7 +397,7 @@ void NotificationCenter::Activate(Part part, int index) {
         break;
     case Part::ShowLess:
         m_expanded.clear();
-        LayoutRows();
+        Layout();
         break;
     case Part::Card: {
         if (index < 0 || index >= static_cast<int>(m_rows.size())) break;
@@ -395,7 +405,7 @@ void NotificationCenter::Activate(Part part, int index) {
         const Group& g = m_groups[r.group];
         if (g.aumid != m_expanded && g.toasts.size() > 1) {  // fan the stack out
             m_expanded = g.aumid;
-            LayoutRows();
+            Layout();
             break;
         }
         const std::wstring target = L"shell:AppsFolder\\" + g.aumid;  // opens the app the toast came from
@@ -418,14 +428,12 @@ void NotificationCenter::Activate(Part part, int index) {
         if (m_monthOffset == 0 && m_calOpen && !m_groups.empty()) {  // this month again: fold back to "Today"
             m_calOpen = false;
             Layout();
-            LayoutRows();
         }
         m_monthOffset = 0;
         break;
     case Part::CalToday:
         m_calOpen = true;
         Layout();
-        LayoutRows();
         break;
     default:
         break;
@@ -523,12 +531,15 @@ void NotificationCenter::DrawCard(const Row& r, float y, float a) {
     const float k = index == m_pressRow ? 1.f - 0.03f * std::clamp(m_press.value, 0.f, 1.2f) : 1.f;  // press: sinks a little
     const float cw = (kW - 2 * kPad) * k, cx = kW / 2;
     const D2D1_RECT_F rc{cx - cw / 2, y, cx + cw / 2, y + r.h * k};
+    if (r.stack > 0)
+        m_ctx->PushAxisAlignedClip({rc.left, rc.bottom, rc.right, rc.bottom + 7.f * r.stack + 1.f}, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     for (int i = r.stack; i >= 1; --i) {  // the stack peeking out below
         const float inset = 9.f * i;
         const D2D1_RECT_F l{rc.left + inset, rc.bottom - 20.f + 7.f * i, rc.right - inset, rc.bottom + 7.f * i};
         m_solid->SetColor(White((0.07f - 0.015f * i) * a));
         m_ctx->FillRoundedRectangle(Theme::Round({l, 12.f, 12.f}), m_solid.Get());
     }
+    if (r.stack > 0) m_ctx->PopAxisAlignedClip();
     m_solid->SetColor(White((hover ? 0.115f : 0.09f) * a));
     m_ctx->FillRoundedRectangle(Theme::Round({rc, kCardR, kCardR}), m_solid.Get());
     m_solid->SetColor(White(0.07f * a));
@@ -968,7 +979,7 @@ LRESULT NotificationCenter::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == VK_ESCAPE) {
             if (!m_expanded.empty()) {
                 m_expanded.clear();
-                LayoutRows();
+                Layout();
                 Kick();
             } else {
                 Close();
@@ -985,7 +996,6 @@ LRESULT NotificationCenter::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_DPICHANGED:
     case WM_DISPLAYCHANGE:
         Layout();
-        LayoutRows();
         Kick();
         return 0;
     case WM_ERASEBKGND:
