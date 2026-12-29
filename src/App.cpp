@@ -28,6 +28,7 @@ enum : UINT { ID_SHOW = 100, ID_STARTUP, ID_EDIT, ID_RELOAD, ID_EXIT, ID_SCREENS
               ID_LEAVE_SAFE };
 constexpr int kHotkeyRescue = 1;  // Ctrl+Shift+Win+T: bring the Windows taskbar back
 constexpr int kHotkeyText = 2, kHotkeyColor = 3;  // Win+Shift+T / Win+Shift+C (if nothing else has them)
+constexpr int kHotkeyMic = 4;                     // Ctrl+Alt+M: mute the microphone everywhere
 
 
 // Power setting GUIDs (defined here to avoid needing INITGUID / extra libs)
@@ -128,6 +129,9 @@ bool App::Init(HINSTANCE instance) {
     TaskbarShell::RecoverFromPreviousRun();  // a crash or kill last time left Windows' taskbar hidden
     RegisterHotKey(m_host, kHotkeyRescue, MOD_CONTROL | MOD_SHIFT | MOD_WIN | MOD_NOREPEAT, 'T');
     if (!RegisterHotKey(m_host, kHotkeyText, MOD_SHIFT | MOD_WIN | MOD_NOREPEAT, 'T')) Log(L"Win+Shift+T is taken: Text Extractor from the launcher only");
+    if (!RegisterHotKey(m_host, kHotkeyMic, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'M') &&
+        !RegisterHotKey(m_host, kHotkeyMic, MOD_CONTROL | MOD_SHIFT | MOD_ALT | MOD_NOREPEAT, 'M'))
+        Log(L"Ctrl+Alt+M and Ctrl+Shift+Alt+M are taken: no microphone shortcut");
     if (!RegisterHotKey(m_host, kHotkeyColor, MOD_SHIFT | MOD_WIN | MOD_NOREPEAT, 'C')) Log(L"Win+Shift+C is taken: Color Picker from the launcher only");
     WTSRegisterSessionNotification(m_host, NOTIFY_FOR_THIS_SESSION);  // lock / unlock / remote
     m_tray.Add(m_host, WM_APP_TRAY);
@@ -254,6 +258,7 @@ bool App::Init(HINSTANCE instance) {
         else SendKeys({VK_LWIN});
     };
     m_launcher.onWake = [this] { Snapshot(); };
+    m_launcher.onAddTask = [this](const std::wstring& text) { AddTask(text); };
     m_launcher.onShownChanged = [this](bool shown) {
         m_dock.SetStartOpen(shown);
         m_bar.SetStartOpen(shown);
@@ -427,6 +432,11 @@ bool App::Init(HINSTANCE instance) {
         m_island.ShowActivity(a);
     };
     m_island.onShelfAction = [this](int action, const std::vector<std::wstring>& paths) { ShelfActions::Run(m_host, action, paths); };
+    m_island.onTaskDone = [this](int i) {
+        if (i < 0 || i >= static_cast<int>(m_taskList.size())) return;
+        m_taskList.erase(m_taskList.begin() + i);
+        SaveTasks();
+    };
     m_island.onTimerDone = [this] {
         if (m_focusTimer) SetFocusMode(false);  // pomodoro over
     };
@@ -1116,6 +1126,14 @@ LRESULT App::HandleHost(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_APP_PRIVACY: {  // one indicator: in the top bar when it is up, else on the island
         const bool cam = (wp & 1) != 0, mic = (wp & 2) != 0, bar = m_bar.IsCreated() && m_replacing;
         m_privacyBits = static_cast<unsigned>(wp);
+        if (mic && !m_callStart) {
+            m_callStart = GetTickCount64();
+            SetTimer(m_host, kTimerCall, 1000, nullptr);
+        } else if (!mic && m_callStart) {
+            m_callStart = 0;
+            KillTimer(m_host, kTimerCall);
+            m_island.DismissLive(L"glass:call");
+        }
         ForEachBar([&](TopBar& b) { b.SetPrivacy(bar && cam, bar && mic); });
         m_island.SetPrivacy(!bar && cam, !bar && mic);
         return 0;
@@ -1236,6 +1254,10 @@ LRESULT App::HandleHost(UINT msg, WPARAM wp, LPARAM lp) {
     case TaskbarShell::kMsgTaskbarShown:  // Explorer re-showed its taskbar and the hook hid it again
         return 0;
     case WM_HOTKEY:
+        if (wp == kHotkeyMic) {
+            ToggleMic();
+            return 0;
+        }
         if (wp == kHotkeyText || wp == kHotkeyColor) {
             StartTool(wp == kHotkeyText ? 0 : 1);
             return 0;
@@ -1330,6 +1352,10 @@ LRESULT App::HandleHost(UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     case WM_TIMER:
+        if (wp == kTimerCall) {
+            CallTick();
+            return 0;
+        }
         if (wp == kTimerClip) {
             ReadClipboard();
             return 0;

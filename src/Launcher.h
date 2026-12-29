@@ -40,6 +40,7 @@ public:
     void Tick();
 
     std::function<void()> onWake;  // about to show: refresh the glass (snapshot mode)
+    std::function<void(const std::wstring&)> onAddTask;  // "todo ..."
     std::function<void(bool)> onShownChanged;  // the Start menu opened / closed
     std::function<void()> onIdle;  // closed and settled
     std::function<void(const std::wstring&)> onAddToDock;  // "Add to Dock" on an app

@@ -43,13 +43,14 @@ constexpr Shape kShapes[] = {
     {440.f, 166.f, 40.f},  // Shelf (files held for later, + tab bar)
     {380.f, 56.f, 28.f},   // Activity (notification / heat alert)
     {440.f, 166.f, 40.f},  // Clips (clipboard shelf, + tab bar)
-    {440.f, 166.f, 40.f},  // Timer (+ tab bar)
+    {440.f, 204.f, 40.f},  // Timer and stopwatch (+ tab bar)
     {200.f, 32.f, 16.f},   // IdleTimer: a running timer at rest
     {200.f, 32.f, 16.f},   // IdleLive: a live activity (download, script...) at rest
+    {440.f, 204.f, 40.f},  // Tasks (+ tab bar)
 };
-constexpr float kTabH = 36.f, kTabW = 84.f;  // the tab bar along the bottom of the open island
-constexpr int kTabCount = 4;
-const wchar_t* const kTabNames[kTabCount] = {L"Now", L"Clipboard", L"Shelf", L"Timer"};
+constexpr float kTabH = 36.f, kTabW = 80.f;  // the tab bar along the bottom of the open island
+constexpr int kTabCount = 5;
+const wchar_t* const kTabNames[kTabCount] = {L"Now", L"Clipboard", L"Shelf", L"Timer", L"Tasks"};
 constexpr int kTimerPresets[5] = {1, 5, 10, 15, 25};
 constexpr float kTimerTint[3] = {1.f, 0.62f, 0.2f};  // Apple's timer orange
 constexpr Shape kIdleShapes[3] = {{110.f, 24.f, 12.f}, {168.f, 32.f, 16.f}, {200.f, 36.f, 18.f}};  // small / medium / large
@@ -380,6 +381,7 @@ Island::View Island::ActiveView() const {
         if (m_tab == 1) return kClips;
         if (m_tab == 2) return kShelf;
         if (m_tab == 3) return kTimer;
+        if (m_tab == 4) return kTasks;
         return hasMedia ? kExpMedia : kExpClock;
     }
 }
@@ -968,7 +970,8 @@ void Island::DrawViews(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc) {
                                                      &Island::DrawClips,
                                                      &Island::DrawTimer,
                                                      &Island::DrawIdleTimer,
-                                                     &Island::DrawIdleLive};
+                                                     &Island::DrawIdleLive,
+                                                     &Island::DrawTasks};
         // Notch: staged like the Dynamic Island. Outgoing content clears fast, incoming
         // content waits until the shape has nearly arrived, so two layouts never overlap.
         const float arrived = Notch() ? std::clamp(1.f - std::fabs(m_h.target - m_h.value) / 36.f, 0.f, 1.f) *
@@ -1200,6 +1203,10 @@ LRESULT Island::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             m_hoverTab = ht;
             Kick();
         }
+        if (const int task = HitTask(x, y); task != m_hoverTask) {
+            m_hoverTask = task;
+            Kick();
+        }
         if (const int hm = HitTimer(x, y); hm != m_hoverTimer) {
             m_hoverTimer = hm;
             Kick();
@@ -1217,7 +1224,7 @@ LRESULT Island::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         m_hovered = false;
         m_hoverBtn = -1;
         m_hoverClip = -1;
-        m_hoverTab = m_hoverTimer = -1;
+        m_hoverTab = m_hoverTimer = m_hoverTask = -1;
         for (auto& b : m_btnA) b.target = 0.f;
         m_hoverA.target = 0.f;
         SetTimer(m_hwnd, kTimerCollapse, m_state == IslandState::Expanded ? 1200 : 300, nullptr);
@@ -1370,7 +1377,27 @@ LRESULT Island::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         }
-        if (const int t = HitTimer(x, y); t >= 0) {
+        if (const int task = HitTask(x, y); task >= 0) {
+            if (onTaskDone) onTaskDone(task);
+            return 0;
+        }
+        if (const int t = HitTimer(x, y); t == 20 || t == 21) {  // stopwatch: start / stop, reset
+            if (t == 21) {
+                m_swOn = false;
+                m_swHeld = 0;
+                KillTimer(m_hwnd, kTimerStopwatch);
+            } else if (m_swOn) {
+                m_swHeld = StopwatchMs();
+                m_swOn = false;
+                KillTimer(m_hwnd, kTimerStopwatch);
+            } else {
+                m_swStart = GetTickCount64();
+                m_swOn = true;
+                SetTimer(m_hwnd, kTimerStopwatch, 100, nullptr);
+            }
+            Kick();
+            return 0;
+        } else if (t >= 0) {
             if (t < 5) {
                 StartTimer(kTimerPresets[t]);
             } else if (t == 10) {  // pause / resume
@@ -1534,6 +1561,9 @@ LRESULT Island::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_TIMER:
         switch (wp) {
+        case kTimerStopwatch:  // only worth drawing while it can be seen
+            if (m_view == kTimer) Kick();
+            return 0;
         case kTimerAppVolRead: {  // the card has opened: now read the music app's volume (off the opening frames)
             KillTimer(m_hwnd, kTimerAppVolRead);
             float level = 0.f;
@@ -2233,7 +2263,7 @@ void Island::DrawTabs(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float a) {
         ctx->FillRoundedRectangle(Theme::Round({h, 12, 12}), m_res.solid.Get());
     }
     const float sx = first.left + m_tabX.value * kTabW;  // the selection glides between tabs
-    m_res.solid->SetColor(White(0.17f * a));
+    m_res.solid->SetColor(Theme::Accent(0.55f * a));
     ctx->FillRoundedRectangle(Theme::Round({{sx, first.top, sx + kTabW, first.bottom}, 12, 12}), m_res.solid.Get());
 
     IDWriteTextFormat* f = m_fmtSmall.Get();
@@ -2313,6 +2343,10 @@ int Island::HitTimer(float x, float y) const {
     if (m_view != kTimer || m_state != IslandState::Expanded) return -1;
     const D2D1_RECT_F rc = PillRect(kTimer);
     const float L = rc.left + 22, R = rc.right - 22, T = rc.top;
+    if (y >= T + 118 && y <= T + 156) {
+        if ((x - (R - 70)) * (x - (R - 70)) <= 18.f * 18.f) return 20;
+        if ((x - (R - 20)) * (x - (R - 20)) <= 18.f * 18.f) return 21;
+    }
     if (!m_timerOn) {
         const float gap = 10.f, cw = (R - L - gap * 4) / 5;
         if (y < T + 44 || y > T + 106) return -1;
@@ -2328,7 +2362,75 @@ int Island::HitTimer(float x, float y) const {
     return -1;
 }
 
+ULONGLONG Island::StopwatchMs() const { return m_swHeld + (m_swOn ? GetTickCount64() - m_swStart : 0); }
+
+void Island::DrawStopwatch(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float a) {
+    const float L = rc.left + 22, R = rc.right - 22, T = rc.top + (1.f - a) * 8.f;
+    m_res.solid->SetColor(White(0.10f * a));
+    ctx->FillRectangle({L, T + 114, R, T + 115}, m_res.solid.Get());
+    m_res.solid->SetColor(White(0.6f * a));
+    L10n::DrawText(ctx, L"Stopwatch", 9, m_fmtSmall.Get(), {L, T + 128, L + 90, T + 148}, m_res.solid.Get());
+    const ULONGLONG ms = StopwatchMs();
+    wchar_t txt[24];
+    swprintf_s(txt, L"%02llu:%02llu.%llu", ms / 60000, ms / 1000 % 60, ms / 100 % 10);
+    m_res.solid->SetColor(m_swOn ? Rgb(kTimerTint, a) : White(0.95f * a));
+    L10n::DrawText(ctx, txt, static_cast<UINT32>(wcslen(txt)), m_fmtTitle.Get(), {L + 100, T + 124, R - 110, T + 150}, m_res.solid.Get());
+    const float by = rc.top + 137;
+    m_res.solid->SetColor(Theme::Accent((m_hoverTimer == 20 ? 0.6f : 0.4f) * a));
+    ctx->FillEllipse({{R - 70, by}, 16, 16}, m_res.solid.Get());
+    DrawGlyph(ctx, m_swOn ? kGlyphPause : kGlyphPlay, m_fmtIcon.Get(), {R - 90, by - 20, R - 50, by + 20}, White(0.95f * a));
+    m_res.solid->SetColor(White((m_hoverTimer == 21 ? 0.24f : 0.14f) * a));
+    ctx->FillEllipse({{R - 20, by}, 16, 16}, m_res.solid.Get());
+    DrawGlyph(ctx, 0xE72C, m_fmtIcon.Get(), {R - 40, by - 20, R, by + 20}, White(0.9f * a));  // reset
+}
+
+void Island::SetTasks(const std::vector<std::wstring>& tasks) {
+    m_tasks = tasks;
+    m_hoverTask = -1;
+    Kick();
+}
+
+void Island::OpenTasks() { OpenTab(4); }
+
+int Island::HitTask(float x, float y) const {
+    if (m_view != kTasks || m_state != IslandState::Expanded) return -1;
+    const D2D1_RECT_F rc = PillRect(kTasks);
+    if (x < rc.left + 16 || x > rc.right - 16 || y < rc.top + 40) return -1;
+    const int i = static_cast<int>((y - rc.top - 40) / 30.f);
+    return i < std::min<int>(static_cast<int>(m_tasks.size()), 4) ? i : -1;
+}
+
+void Island::DrawTasks(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float a) {
+    const float L = rc.left + 22, R = rc.right - 22, T = rc.top + (1.f - a) * 8.f;
+    const std::wstring title = m_tasks.size() > 4 ? L"Tasks  \u00B7  " + std::to_wstring(m_tasks.size()) : std::wstring(L"Tasks");
+    m_res.solid->SetColor(White(0.6f * a));
+    L10n::DrawText(ctx, title.c_str(), static_cast<UINT32>(title.size()), m_fmtSmall.Get(), {L, T + 14, R, T + 34}, m_res.solid.Get());
+    if (m_tasks.empty()) {
+        const wchar_t* hint = L"Type  todo buy milk  in the Start menu";
+        m_res.solid->SetColor(White(0.45f * a));
+        L10n::DrawText(ctx, hint, static_cast<UINT32>(wcslen(hint)), m_fmtSmall.Get(), {L, T + 72, R, T + 94}, m_res.solid.Get());
+        return;
+    }
+    for (int i = 0; i < std::min<int>(static_cast<int>(m_tasks.size()), 4); ++i) {
+        const float y = T + 40 + i * 30.f;
+        const bool hot = m_hoverTask == i;
+        if (hot) {
+            m_res.solid->SetColor(Theme::Accent(0.28f * a));
+            ctx->FillRoundedRectangle(Theme::Round({{L - 8, y, R + 8, y + 28}, 10, 10}), m_res.solid.Get());
+        }
+        m_res.solid->SetColor(hot ? Theme::Accent(a) : White(0.55f * a));
+        ctx->DrawEllipse({{L + 7, y + 14}, 7, 7}, m_res.solid.Get(), 1.6f);
+        if (hot) ctx->FillEllipse({{L + 7, y + 14}, 3.5f, 3.5f}, m_res.solid.Get());
+        ctx->PushAxisAlignedClip({L + 22, y, R, y + 28}, D2D1_ANTIALIAS_MODE_ALIASED);
+        m_res.solid->SetColor(White(0.95f * a));
+        L10n::DrawText(ctx, m_tasks[i].c_str(), static_cast<UINT32>(m_tasks[i].size()), m_fmtSmall.Get(), {L + 24, y + 6, R + 600, y + 26},
+                       m_res.solid.Get());
+        ctx->PopAxisAlignedClip();
+    }
+}
+
 void Island::DrawTimer(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float a) {
+    DrawStopwatch(ctx, rc, a);
     const float L = rc.left + 22, R = rc.right - 22, T = rc.top + (1.f - a) * 8.f;
     const wchar_t* title = !m_timerOn ? L"Timer  ·  pick a length" : m_timerPaused ? L"Timer  ·  paused" : L"Timer";
     m_res.solid->SetColor(White(0.6f * a));

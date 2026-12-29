@@ -67,7 +67,14 @@ public:
 
 private:
     enum : UINT_PTR { kTimerTrim = 1, kTimerCpu, kTimerCorner, kTimerAppBars, kTimerFullscreen, kTimerClip, kTimerWallpaper,
-                      kTimerMaximized, kTimerSnap, kTimerRecover, kTimerAgenda, kTimerTool, kTimerWarm, kTimerFocus, kTimerPaste };
+                      kTimerMaximized, kTimerSnap, kTimerRecover, kTimerAgenda, kTimerTool, kTimerWarm, kTimerFocus, kTimerPaste, kTimerCall };
+    std::vector<std::wstring> m_taskList;
+    ULONGLONG m_callStart = 0;
+    void LoadTasks();
+    void SaveTasks();
+    void AddTask(const std::wstring& text);
+    void ToggleMic();
+    void CallTick();
     HWND m_pasteTarget = nullptr;  // a clip chosen in search pastes here (Ctrl+V a moment later)
     int m_focusHeld = 0;      // notifications held back during this Focus session
     bool m_focusShown = false;  // last Focus state the island showed

@@ -1,3 +1,4 @@
+#include "../src/Secret.h"
 #include "Convert.h"
 #include "LiveJson.h"
 #include "LauncherSearch.h"
@@ -127,6 +128,15 @@ void TestSettingsIni() {
     GetPrivateProfileStringW(L"Activities", L"ReactiveBars", L"", migrated, ARRAYSIZE(migrated), file);
     Check(std::wstring(migrated) == L"1", "write missing setting migration default");
     DeleteFileW(file);
+}
+
+void TestSecret() {
+    const std::wstring text = L"token \u0645\u062B\u0628\u062A\nsecond line";
+    const std::wstring sealed = Secret::Seal(text);
+    Check(Secret::IsSealed(sealed) && sealed.find(L"token") == std::wstring::npos, "sealed text is not readable");
+    Check(Secret::Open(sealed) == text, "sealed text opens again");
+    Check(Secret::Open(L"plain old pin") == L"plain old pin", "plain values pass through");
+    Check(Secret::Open(L"enc:not-base64!!").empty(), "damaged sealed value opens empty");
 }
 
 void TestLauncherSearch() {
@@ -468,6 +478,7 @@ int main() {
     TestConvert();
     TestSettingsValues();
     TestSettingsIni();
+    TestSecret();
     TestLauncherSearch();
     TestLauncherCalculator();
     TestLiveJson();

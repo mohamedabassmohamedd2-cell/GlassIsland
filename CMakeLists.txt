@@ -82,6 +82,7 @@ add_executable(GlassIsland WIN32
   src/Settings.cpp
   src/ShellAsync.cpp
   src/FrameClock.cpp
+  src/Secret.cpp
   src/Tray.cpp
   src/Startup.cpp
   src/Shell.cpp
@@ -126,7 +127,7 @@ target_compile_definitions(GlassIsland PRIVATE
 target_compile_options(GlassIsland PRIVATE ${GLASSISLAND_COMPILE_OPTS})
 target_link_libraries(GlassIsland PRIVATE
   d3d11 dxgi d2d1 dwrite dcomp user32 gdi32 shell32 ole32 advapi32 psapi
-  windowscodecs windowsapp CoreMessaging dwmapi comctl32 iphlpapi shlwapi secur32 powrprof wlanapi pdh version shcore dbghelp wtsapi32 setupapi cfgmgr32 winhttp msimg32 comdlg32 oleaut32 uuid)
+  windowscodecs windowsapp CoreMessaging dwmapi comctl32 iphlpapi shlwapi secur32 powrprof wlanapi pdh version shcore dbghelp wtsapi32 setupapi cfgmgr32 winhttp msimg32 comdlg32 oleaut32 uuid crypt32)
 
 if(BUILD_TESTING)
   add_executable(GlassIslandUnitTests
@@ -151,6 +152,8 @@ if(BUILD_TESTING)
   target_compile_options(GlassIslandUnitTests PRIVATE ${GLASSISLAND_COMPILE_OPTS})
   target_include_directories(GlassIslandUnitTests PRIVATE src)
   target_sources(GlassIslandUnitTests PRIVATE src/Settings.cpp)
+  target_sources(GlassIslandUnitTests PRIVATE src/Secret.cpp)
+  target_link_libraries(GlassIslandUnitTests PRIVATE crypt32)
   target_link_libraries(GlassIslandUnitTests PRIVATE shell32 ole32 oleaut32 uuid version dwrite winhttp windowscodecs)
   add_test(NAME GlassIsland.UnitTests COMMAND GlassIslandUnitTests)
 endif()

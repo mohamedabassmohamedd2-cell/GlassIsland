@@ -1,4 +1,6 @@
 #include "App.h"
+#include "Secret.h"
+#include "SysControls.h"
 #include "L10n.h"
 #include "Log.h"
 #include "Theme.h"
@@ -13,7 +15,7 @@ void App::SetThemeAccent(const Settings& e) {
 void App::UpdateClipboard() {
     if (m_settings.clipHistory && !m_clipHist.Running()) {
         if (!m_clipHist.Start(m_host)) Log(L"Clipboard shelf unavailable: %lu", GetLastError());
-        else LoadPins();
+        else LoadPins(), LoadTasks();
     } else if (!m_settings.clipHistory && m_clipHist.Running()) {
         m_clipHist.Stop();  // also forgets everything it held
         PushClips(false);
@@ -28,15 +30,23 @@ void App::ReadClipboard() {
 }
 
 // Pinned snippets are the one part of the clipboard shelf written to disk (the user chose to
-// keep them): [Clipboard] Pins=n, Pin0..Pin(n-1), with \ \n \r escaped. Text only.
+// keep them): [Clipboard] Pins=n, Pin0..Pin(n-1), sealed for this Windows account (older files
+// hold plain text with \ \n \r escaped, and are sealed on the first load). Text only.
 void App::LoadPins() {
     const int n = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Clipboard", L"Pins", 0, m_settings.path.c_str())), 0,
                              static_cast<int>(ClipboardHistory::kMaxPins));
     std::vector<wchar_t> buf(16384);
+    bool plain = false;
     for (int i = 0; i < n; ++i) {
         const std::wstring key = L"Pin" + std::to_wstring(i);
         GetPrivateProfileStringW(L"Clipboard", key.c_str(), L"", buf.data(), static_cast<DWORD>(buf.size()), m_settings.path.c_str());
         std::wstring raw = buf.data(), text;
+        if (Secret::IsSealed(raw)) {
+            text = Secret::Open(raw);
+            if (!text.empty()) m_clipHist.AddPinned(text);
+            continue;
+        }
+        plain = true;
         for (size_t k = 0; k < raw.size(); ++k) {
             if (raw[k] == L'\\' && k + 1 < raw.size()) {
                 const wchar_t c = raw[++k];
@@ -47,6 +57,7 @@ void App::LoadPins() {
         }
         m_clipHist.AddPinned(text);
     }
+    if (plain) SavePins();
     if (n) PushClips(false);
 }
 
@@ -54,14 +65,8 @@ void App::SavePins() {
     const std::vector<std::wstring> pins = m_clipHist.PinnedTexts();
     const int old = static_cast<int>(GetPrivateProfileIntW(L"Clipboard", L"Pins", 0, m_settings.path.c_str()));
     for (size_t i = 0; i < pins.size(); ++i) {
-        std::wstring esc;
-        for (wchar_t c : pins[i]) {
-            if (c == L'\\') esc += L"\\\\";
-            else if (c == L'\n') esc += L"\\n";
-            else if (c == L'\r') esc += L"\\r";
-            else esc += c;
-        }
-        IniWrite(L"Clipboard", (L"Pin" + std::to_wstring(i)).c_str(), esc.c_str(), m_settings.path.c_str());
+        const std::wstring sealed = Secret::Seal(pins[i]);
+        if (!sealed.empty()) IniWrite(L"Clipboard", (L"Pin" + std::to_wstring(i)).c_str(), sealed.c_str(), m_settings.path.c_str());
     }
     for (int i = static_cast<int>(pins.size()); i < old; ++i)
         IniWrite(L"Clipboard", (L"Pin" + std::to_wstring(i)).c_str(), nullptr, m_settings.path.c_str());
@@ -360,4 +365,68 @@ void App::OnAgenda() {
     m_island.SetNextEvent(nextTitle, nextStart);
     if (soon || any) SetTimer(m_host, kTimerAgenda, 30000, nullptr);
     else KillTimer(m_host, kTimerAgenda);
+}
+
+// Tasks typed in the Start menu ("todo ...") and ticked off in the island: [Tasks], sealed.
+void App::LoadTasks() {
+    const int n = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Tasks", L"Count", 0, m_settings.path.c_str())), 0, 20);
+    std::vector<wchar_t> buf(4096);
+    m_taskList.clear();
+    for (int i = 0; i < n; ++i) {
+        GetPrivateProfileStringW(L"Tasks", (L"T" + std::to_wstring(i)).c_str(), L"", buf.data(), static_cast<DWORD>(buf.size()),
+                                 m_settings.path.c_str());
+        const std::wstring text = Secret::Open(buf.data());
+        if (!text.empty()) m_taskList.push_back(text);
+    }
+    m_island.SetTasks(m_taskList);
+}
+
+void App::SaveTasks() {
+    const int old = static_cast<int>(GetPrivateProfileIntW(L"Tasks", L"Count", 0, m_settings.path.c_str()));
+    for (size_t i = 0; i < m_taskList.size(); ++i)
+        IniWrite(L"Tasks", (L"T" + std::to_wstring(i)).c_str(), Secret::Seal(m_taskList[i]).c_str(), m_settings.path.c_str());
+    for (int i = static_cast<int>(m_taskList.size()); i < old; ++i)
+        IniWrite(L"Tasks", (L"T" + std::to_wstring(i)).c_str(), nullptr, m_settings.path.c_str());
+    IniWrite(L"Tasks", L"Count", std::to_wstring(m_taskList.size()).c_str(), m_settings.path.c_str());
+    m_island.SetTasks(m_taskList);
+}
+
+void App::AddTask(const std::wstring& text) {
+    if (text.empty()) return;
+    if (m_taskList.size() >= 20) m_taskList.pop_back();
+    m_taskList.insert(m_taskList.begin(), text.substr(0, 200));
+    SaveTasks();
+    m_island.OpenTasks();
+}
+
+// Ctrl+Alt+M: the default microphone, for every app at once.
+void App::ToggleMic() {
+    const int muted = SysControls::MicMuted();
+    IslandActivity a;
+    a.kind = IslandActivity::System;
+    if (muted < 0 || !SysControls::SetMicMuted(muted == 0)) {
+        a.title = L"No microphone";
+        a.sub = L"Windows has no default microphone";
+    } else {
+        a.title = muted == 0 ? L"Microphone muted" : L"Microphone on";
+        a.sub = L"Ctrl+Alt+M (or Ctrl+Shift+Alt+M) switches it";
+    }
+    m_island.ShowActivity(a);
+}
+
+// While any app holds the microphone the island counts the call. A few seconds pass first, so a
+// short blip (a voice search) is not announced.
+void App::CallTick() {
+    const ULONGLONG seconds = (GetTickCount64() - m_callStart) / 1000;
+    if (seconds < 5) return;
+    wchar_t clock[16];
+    swprintf_s(clock, L"%llu:%02llu", seconds / 60, seconds % 60);
+    IslandActivity a;
+    a.id = L"glass:call";
+    a.trusted = true;
+    a.progress = IslandActivity::kIndeterminate;
+    a.compact = clock;
+    a.title = SysControls::MicMuted() == 1 ? L"On a call  \u00B7  muted" : L"On a call";
+    a.sub = std::wstring(clock) + L"  \u00B7  Ctrl+Shift+Alt+M mutes";
+    m_island.UpdateLive(std::move(a), false);
 }

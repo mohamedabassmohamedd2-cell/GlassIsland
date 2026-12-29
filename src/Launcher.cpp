@@ -746,6 +746,14 @@ void Launcher::RebuildResults() {
         m_selY.target = kTop;
         return;
     }
+    if (q.rfind(L"todo ", 0) == 0 && q.size() > 5) {
+        std::wstring text = m_query.substr(m_query.find(L' ') + 1);
+        m_results.push_back({Kind::Command, L"Add task: " + text, L"It goes to the island\u2019s Tasks tab   \u00B7   Enter adds it", L"",
+                             L"todo:" + text, static_cast<wchar_t>(0xE73E)});
+        m_sel = 0;
+        ShowSelected();
+        return;
+    }
     enum class Scope { All, Apps, Files, Settings, Web };
     Scope scope = Scope::All;
     std::wstring webPrefix;
@@ -1108,6 +1116,8 @@ void Launcher::Activate(const Result& r) {
                 TerminateProcess(p, 1);
                 CloseHandle(p);
             }
+        } else if (r.target.rfind(L"todo:", 0) == 0) {
+            if (onAddTask) onAddTask(r.target.substr(5));
         } else if (r.target.rfind(L"run:", 0) == 0) {
             const std::wstring args = L"/k " + r.target.substr(4);
             ShellAsync::Open(L"open", L"cmd.exe", args.c_str(), nullptr, SW_SHOWNORMAL);

@@ -123,14 +123,17 @@ public:
     std::function<float()> peakSource;          // output level for the audio-reactive bars
     std::function<void()> onWake;
     std::function<bool()> isTyping;  // quiet mode: hold cards while the user types  // glass needs a fresh backdrop (snapshot mode)
+    std::function<void(int)> onTaskDone;  // a task was ticked off
+    void SetTasks(const std::vector<std::wstring>& tasks);
+    void OpenTasks();
     std::function<void()> onTimerDone;  // the countdown reached zero (Focus pomodoro)
     void StartTimer(int minutes);
     std::function<void(const IslandActivity&, int button)> onActivity;  // card (0) or button 1 / 2 clicked
 
 private:
     enum : UINT_PTR { kTimerCollapse = 1, kTimerClock, kTimerOsd, kTimerProgress, kTimerTrim, kTimerMeter, kTimerActivity,
-                      kTimerCountdown, kTimerHoverIntent, kTimerLiveGc, kTimerClipCaret, kTimerLyric, kTimerQuiet, kTimerAppVol, kTimerAppVolRead };
-    enum View { kNone, kIdleMedia, kPeekClock, kPeekMedia, kExpClock, kExpMedia, kOsd, kShelf, kActivity, kClips, kTimer, kIdleTimer, kIdleLive, kViewCount };
+                      kTimerCountdown, kTimerHoverIntent, kTimerLiveGc, kTimerClipCaret, kTimerLyric, kTimerQuiet, kTimerAppVol, kTimerAppVolRead, kTimerStopwatch };
+    enum View { kNone, kIdleMedia, kPeekClock, kPeekMedia, kExpClock, kExpMedia, kOsd, kShelf, kActivity, kClips, kTimer, kIdleTimer, kIdleLive, kTasks, kViewCount };
     struct ShelfItem {
         std::wstring path, name;
         ComPtrWic wic;
@@ -180,12 +183,20 @@ private:
     void DrawActivity(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float a);
     void DrawClips(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float a);
     // Phase 20.2: tabs in the open island (Now, Clipboard, Shelf, Timer) and a timer
-    static bool Tabbed(View v) { return v == kExpClock || v == kExpMedia || v == kClips || v == kShelf || v == kTimer; }
+    static bool Tabbed(View v) { return v == kExpClock || v == kExpMedia || v == kClips || v == kShelf || v == kTimer || v == kTasks; }
     D2D1_RECT_F TabRect(const D2D1_RECT_F& pill, int i) const;
     int HitTab(float x, float y) const;
     void SelectTab(int tab);
     void DrawTabs(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float a);
     void DrawTimer(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float a);
+    void DrawStopwatch(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float a);
+    void DrawTasks(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float a);
+    int HitTask(float x, float y) const;
+    ULONGLONG StopwatchMs() const;
+    std::vector<std::wstring> m_tasks;
+    int m_hoverTask = -1;
+    bool m_swOn = false;
+    ULONGLONG m_swStart = 0, m_swHeld = 0;  // running since / time kept from before
     void DrawIdleTimer(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float a);
     void DrawIdleLive(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float a);
     void DrawRing(ID2D1DeviceContext* ctx, float cx, float cy, float r, float progress, UINT tick, D2D1_COLOR_F c, float a);
