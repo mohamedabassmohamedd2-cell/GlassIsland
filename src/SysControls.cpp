@@ -645,6 +645,19 @@ bool SysControls::SetPowerMode(int mode) {
     return rc == ERROR_SUCCESS;
 }
 
+bool SysControls::SetAsusMode(int mode) {
+    HANDLE driver = CreateFileW(L"\\\\.\\ATKACPI", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (driver == INVALID_HANDLE_VALUE) return false;  // no ASUS system driver
+    // ASUS's ACPI method DEVS(device, value) on the thermal-policy device; 0 balanced, 1 turbo, 2 silent
+    const DWORD value = mode == 0 ? 2u : mode == 2 ? 1u : 0u;
+    DWORD in[4] = {0x53564544 /* DEVS */, 8, 0x00120075, value}, out[4]{}, got = 0;
+    const bool ok = DeviceIoControl(driver, 0x0022240C, in, sizeof(in), out, sizeof(out), &got, nullptr) && out[0] == 1;
+    CloseHandle(driver);
+    Log(L"Control center: ASUS performance mode %lu %s", value, ok ? L"set" : L"refused");
+    return ok;
+}
+
 int SysControls::NightLight() {
     std::vector<BYTE> d;
     if (!ReadNight(d)) return -1;

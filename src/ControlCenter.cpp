@@ -571,6 +571,7 @@ void ControlCenter::Activate(Part part, int index) {
             Close();
         } else if (SysControls::SetPowerMode((m_power + 1) % 3)) {  // efficiency -> balanced -> performance
             m_power = SysControls::PowerMode();
+            SysControls::SetAsusMode(m_power);  // on ASUS laptops the fans and power limits follow
         }
         break;
     case Part::Mic:

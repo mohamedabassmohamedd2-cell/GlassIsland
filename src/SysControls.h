@@ -66,6 +66,9 @@ public:
     // Quick system switches, cheap enough for the UI thread. -1 = not available here.
     static int PowerMode();  // 0 best efficiency, 1 balanced, 2 best performance (power mode overlay)
     static bool SetPowerMode(int mode);
+    // ASUS laptops: the firmware's fan / power-limit profile (what Armoury Crate and Fn+F5 set).
+    // mode as above; false when this isn't such a laptop or the firmware refused.
+    static bool SetAsusMode(int mode);
     static int NightLight();  // 0 off, 1 on
     static bool SetNightLight(bool on);
     static int MicMuted();  // default capture device: 0 live, 1 muted
