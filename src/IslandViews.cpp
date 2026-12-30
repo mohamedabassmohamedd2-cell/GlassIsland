@@ -169,11 +169,17 @@ void Island::DrawExpMedia(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float 
     const float* tint = MediaTint();
 
     if (m_hasTint) {  // the cover colours the card, strongest beside the artwork
-        m_res.solid->SetColor(Rgb(tint, 0.20f * a));
-        ctx->FillRoundedRectangle(Theme::Round({{rc.left + 3.f, rc.top + 3.f, rc.right - 3.f, rc.bottom - 3.f}, 40.f, 40.f}),
-                                  m_res.solid.Get());
-        m_res.solid->SetColor(Rgb(tint, 0.14f * a));
-        ctx->FillEllipse({{L + 36.f, T + 56.f}, 118.f, 66.f}, m_res.solid.Get());
+        const D2D1_ROUNDED_RECT card = Theme::Round({{rc.left + 3.f, rc.top + 3.f, rc.right - 3.f, rc.bottom - 3.f}, 40.f, 40.f});
+        m_res.solid->SetColor(Rgb(tint, 0.18f * a));
+        ctx->FillRoundedRectangle(card, m_res.solid.Get());
+        // a soft halo that fades to nothing, so it has no edge of its own
+        const D2D1_GRADIENT_STOP stops[2] = {{0.f, Rgb(tint, 0.20f * a)}, {1.f, Rgb(tint, 0.f)}};
+        Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> halo;
+        Microsoft::WRL::ComPtr<ID2D1RadialGradientBrush> brush;
+        if (SUCCEEDED(ctx->CreateGradientStopCollection(stops, 2, &halo)) &&
+            SUCCEEDED(ctx->CreateRadialGradientBrush(
+                D2D1::RadialGradientBrushProperties({L + 36.f, T + 56.f}, {0.f, 0.f}, 170.f, 120.f), halo.Get(), &brush)))
+            ctx->FillRoundedRectangle(card, brush.Get());
     }
     DrawArt(ctx, {L, T + 20, L + 72, T + 92}, 14.f, a);
 

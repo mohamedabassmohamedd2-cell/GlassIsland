@@ -709,6 +709,8 @@ void Island::DecodeArt(const std::vector<uint8_t>& bytes) {
     float c[3] = {static_cast<float>(r / n / 255.0), static_cast<float>(g / n / 255.0), static_cast<float>(b / n / 255.0)};
     const float mx = std::max({c[0], c[1], c[2]});
     if (mx < 0.08f) return;  // nearly black art: keep the accent colour
+    // A grey cover would wash the black card out to grey: only real colours tint it.
+    if (mx - std::min({c[0], c[1], c[2]}) < 0.22f * mx) return;
     for (int i = 0; i < 3; ++i) m_artTint[i] = std::min(1.f, c[i] / mx * 0.92f) * 0.8f + 0.2f;  // bright pastel
     m_hasTint = true;
 }
