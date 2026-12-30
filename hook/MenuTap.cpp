@@ -12,6 +12,7 @@
 #include <winrt/Microsoft.UI.Xaml.h>
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
 #include <winrt/Microsoft.UI.Xaml.Controls.Primitives.h>
+#include <winrt/Microsoft.UI.Xaml.Input.h>
 #include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <cstdio>
 #include <share.h>
@@ -69,6 +70,8 @@ struct Styled {
     winrt::weak_ref<mux::FrameworkElement> element;
     wf::IInspectable background, border, radius, thickness, theme;  // local values before us
     std::vector<winrt::hstring> addedKeys;
+    mux::UIElement::PointerEntered_revoker entered;  // rows only
+    mux::UIElement::PointerExited_revoker exited;
 };
 thread_local std::vector<Styled> t_styled;
 
@@ -77,10 +80,15 @@ void Put(const mux::DependencyObject& d, const mux::DependencyProperty& p, const
     else d.SetValue(p, old);
 }
 
+void Tint(const mux::Controls::Control& row, bool on);
+
 void Restore(Styled& s) {
+    s.entered.revoke();
+    s.exited.revoke();
     auto e = s.element.get();
     if (!e) return;
     if (auto c = e.try_as<mux::Controls::Control>()) {
+        Tint(c, false);
         Put(c, mux::Controls::Control::BackgroundProperty(), s.background);
         Put(c, mux::Controls::Control::BorderBrushProperty(), s.border);
         Put(c, mux::Controls::Control::CornerRadiusProperty(), s.radius);
@@ -97,7 +105,61 @@ mux::Media::SolidColorBrush Brush(uint8_t a, uint32_t rgb) {
         a, static_cast<uint8_t>(rgb >> 16), static_cast<uint8_t>(rgb >> 8), static_cast<uint8_t>(rgb)}};
 }
 
-void Style(const mux::FrameworkElement& e, bool surface) {
+// The menu itself (background and frame), the command bar around it, or one of its rows.
+enum class Part { Surface, Bar, Item };
+
+bool InMenu(const mux::DependencyObject& e) {
+    auto parent = mux::Media::VisualTreeHelper::GetParent(e);
+    for (int i = 0; parent && i < 24; ++i) {
+        if (parent.try_as<mux::Controls::MenuFlyoutPresenter>() ||
+            parent.try_as<mux::Controls::CommandBarOverflowPresenter>())
+            return true;
+        parent = mux::Media::VisualTreeHelper::GetParent(parent);
+    }
+    return false;
+}
+
+// Explorer's rows repaint their highlight a moment after the pointer arrives, over any colour or
+// resource set on them. A tint placed inside that highlight border stays whatever they do.
+void Tint(const mux::Controls::Control& row, bool on) {
+    if (mux::Media::VisualTreeHelper::GetChildrenCount(row) == 0) return;
+    auto root = mux::Media::VisualTreeHelper::GetChild(row, 0).try_as<mux::FrameworkElement>();
+    if (!root) return;
+    if (auto border = root.FindName(L"AppBarButtonInnerBorder").try_as<mux::Controls::Border>()) {
+        if (!on) {
+            border.Child(nullptr);
+            return;
+        }
+        mux::Controls::Border fill;
+        fill.Background(Brush(0x80, g_shared->accent));
+        fill.CornerRadius(border.CornerRadius());
+        border.Child(fill);
+        return;
+    }
+    // MenuFlyout rows are a grid: the tint goes underneath the icon and text.
+    auto grid = root.try_as<mux::Controls::Grid>();
+    if (!grid) return;
+    const auto cells = grid.Children();
+    for (uint32_t i = 0; i < cells.Size(); ++i) {
+        const auto cell = cells.GetAt(i).try_as<mux::FrameworkElement>();
+        if (cell && cell.Name() == L"GlassTint") {
+            cells.RemoveAt(i);
+            break;
+        }
+    }
+    if (!on) return;
+    mux::Controls::Border fill;
+    fill.Name(L"GlassTint");
+    fill.Background(Brush(0x80, g_shared->accent));
+    fill.CornerRadius({8, 8, 8, 8});
+    const auto pad = grid.Padding();
+    fill.Margin({-pad.Left, -pad.Top, -pad.Right, -pad.Bottom});
+    mux::Controls::Grid::SetColumnSpan(fill, 16);
+    mux::Controls::Grid::SetRowSpan(fill, 4);
+    cells.InsertAt(0, fill);
+}
+
+void Style(const mux::FrameworkElement& e, Part part) {
     size_t at = t_styled.size();
     for (size_t i = 0; i < t_styled.size();) {
         auto other = t_styled[i].element.get();
@@ -144,6 +206,8 @@ void Style(const mux::FrameworkElement& e, bool surface) {
         L"RadioMenuFlyoutItemBackgroundPressed",      L"AppBarButtonBackgroundPointerOver",
         L"AppBarButtonBackgroundPressed",             L"AppBarButtonBackgroundSubMenuOpened",
         L"AppBarToggleButtonBackgroundPointerOver",   L"AppBarToggleButtonBackgroundPressed",
+        L"CommandBarFlyoutAppBarButtonBackgroundPointerOver", L"CommandBarFlyoutAppBarButtonBackgroundPressed",
+        L"CommandBarFlyoutAppBarButtonBackgroundSubMenuOpened",
     };
     const uint32_t accent = g_shared->accent;
     auto res = e.Resources();
@@ -157,12 +221,40 @@ void Style(const mux::FrameworkElement& e, bool surface) {
     }
     e.RequestedTheme(mux::ElementTheme::Dark);  // light text on the dark glass
 
-    if (surface && control) {
-        control.Background(Brush(0xA6, 0x0B0B0D));  // the menu's own backdrop blur shows through
+    if (part == Part::Surface && control) {
+        // Acrylic, so what is behind the menu is blurred instead of showing through as text.
+        mux::Media::AcrylicBrush glass;
+        glass.TintColor({0xFF, 0x0B, 0x0B, 0x0D});
+        glass.TintOpacity(0.72);
+        glass.TintLuminosityOpacity(winrt::box_value(0.86).as<wf::IReference<double>>());
+        glass.FallbackColor({0xF2, 0x0B, 0x0B, 0x0D});
+        control.Background(glass);
         control.BorderBrush(Brush(0x2E, 0xFFFFFF));
         control.BorderThickness({1, 1, 1, 1});
     }
-    if (control) control.CornerRadius({14, 14, 14, 14});
+    if (part == Part::Item && control) {
+        // Explorer's rows ignore the colour keys above, so the row itself is tinted while the
+        // pointer is on it; Windows' own faint fill stays on top.
+        const auto own = t_styled[at].background;
+        Tint(control, false);  // a closed menu may have left it lit
+        Put(control, mux::Controls::Control::BackgroundProperty(), own);
+        if (!known) {
+            t_styled[at].entered = control.PointerEntered(winrt::auto_revoke, [](const wf::IInspectable& sender, const auto&) {
+                if (!Active()) return;
+                if (auto c = sender.try_as<mux::Controls::Control>()) Tint(c, true);
+            });
+            t_styled[at].exited = control.PointerExited(winrt::auto_revoke, [own](const wf::IInspectable& sender, const auto&) {
+                if (auto c = sender.try_as<mux::Controls::Control>()) {
+                    Tint(c, false);
+                    Put(c, mux::Controls::Control::BackgroundProperty(), own);
+                }
+            });
+        }
+    }
+    if (control) {
+        const double r = part == Part::Item ? 8 : 14;
+        control.CornerRadius({r, r, r, r});
+    }
 }
 
 // ---- XAML Diagnostics ------------------------------------------------------------------------
@@ -206,12 +298,20 @@ struct Tap : winrt::implements<Tap, IObjectWithSite, IVisualTreeServiceCallback2
                              type == L"Microsoft.UI.Xaml.Controls.Primitives.CommandBarOverflowPresenter";
         const bool bar = type == L"Microsoft.UI.Xaml.Controls.CommandBarFlyoutCommandBar" ||
                          type == L"Microsoft.UI.Xaml.Controls.Primitives.CommandBarFlyoutCommandBar";
-        if (!surface && !bar) return S_OK;
+        const bool item = type == L"Microsoft.UI.Xaml.Controls.AppBarButton" ||
+                          type == L"Microsoft.UI.Xaml.Controls.AppBarToggleButton" ||
+                          type == L"Microsoft.UI.Xaml.Controls.MenuFlyoutItem" ||
+                          type == L"Microsoft.UI.Xaml.Controls.ToggleMenuFlyoutItem" ||
+                          type == L"Microsoft.UI.Xaml.Controls.RadioMenuFlyoutItem" ||
+                          type == L"Microsoft.UI.Xaml.Controls.MenuFlyoutSubItem";
+        if (!surface && !bar && !item) return S_OK;
         try {
             wf::IInspectable obj;
             winrt::check_hresult(diagnostics->GetIInspectableFromHandle(
                 element.Handle, reinterpret_cast<::IInspectable**>(winrt::put_abi(obj))));
-            if (auto fe = obj.try_as<mux::FrameworkElement>()) Style(fe, surface);
+            auto fe = obj.try_as<mux::FrameworkElement>();
+            if (!fe || (item && !InMenu(fe))) return S_OK;  // toolbar buttons are AppBarButtons too
+            Style(fe, surface ? Part::Surface : bar ? Part::Bar : Part::Item);
         } catch (...) {
             if (g_shared->debug) Log(L"styling failed");
         }

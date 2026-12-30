@@ -36,7 +36,7 @@ const Field kFields[] = {
     {.tab = 0, .kind = Kind::Header, .label = L"Windows menus"},
     {.tab = 0, .kind = Kind::Toggle, .label = L"Glass right-click menus", .section = L"Explorer", .key = L"RestyleMenus",
      .b = &Settings::restyleMenus,
-     .help = L"Experimental: loads a small library into Explorer. Ctrl+Shift+Win+M turns it off"},
+     .help = L"Experimental. Ctrl+Shift+Win+M turns it off"},
 
     // Island
     {.tab = 1, .kind = Kind::Header, .label = L"Resting island"},
