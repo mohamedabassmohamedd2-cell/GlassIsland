@@ -61,6 +61,10 @@ void Island::DrawIdleMedia(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float
         m_res.solid->SetColor(White(0.95f * la));
         L10n::DrawText(ctx, line->c_str(), static_cast<UINT32>(line->size()), m_fmtPeekArtist.Get(),
                        {rc.left + 36, cy - 8 + dy, rc.right - 44, cy + 9 + dy}, m_res.solid.Get());
+    } else if (rc.right - rc.left > 180.f) {  // between lines, or with no lyrics: the song's name
+        m_res.solid->SetColor(White(0.92f * a));
+        L10n::DrawText(ctx, m_media.title.c_str(), static_cast<UINT32>(m_media.title.size()), m_fmtPeekArtist.Get(),
+                       {rc.left + 36, cy - 8, rc.right - 44, cy + 9}, m_res.solid.Get());
     }
 
     // equalizer glyph in the album colour (static: no constant redraws)

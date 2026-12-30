@@ -401,6 +401,7 @@ void Island::UpdateTargets() {
     ScheduleLyric();  // lines only tick while a media view is showing
     Shape s = ShapeOf(v);
     m_vanish.target = Vanished() ? 1.f : 0.f;
+    if (v == kIdleMedia && !m_media.title.empty()) s.w = std::max(s.w, 280.f);  // room for the song's name
     if (v == kIdleMedia && CurrentLyric()) s.w = 420.f;  // the resting pill makes room for the line
     if (m_vanish.target > 0.5f) s = kVanishShape;  // a drop evaporating
     if (TopEdge::g_pillMinL != INT_MAX && m_screenL != INT_MIN) {  // never grow into the corner pill
