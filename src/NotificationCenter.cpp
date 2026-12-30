@@ -48,6 +48,7 @@ int DayOfWeek(int y, int m, int day) {  // 0 = Sunday
 
 float CardHeight(const Toast& t) { return t.body.empty() ? 60.f : 80.f; }
 constexpr float kCastMs = 340.f, kCastStep = 55.f;  // one card's flight; the gap before the next leaves
+constexpr float kLeaveMs = 200.f, kLeaveStep = 35.f, kShiftMs = 220.f;  // a removed card; the gap closing
 }  // namespace
 
 NotificationCenter::~NotificationCenter() {
@@ -244,6 +245,7 @@ void NotificationCenter::Open() {
 }
 
 void NotificationCenter::Close() {
+    CommitLeave();
     if (!m_hwnd || m_open.target == 0.f) return;
     m_open.SetImmediate(0.f);
     if (IsWindowVisible(m_hwnd)) {
@@ -350,15 +352,56 @@ void NotificationCenter::Dismiss(int row) {
     if (row < 0 || row >= static_cast<int>(m_rows.size())) return;
     const Row& r = m_rows[row];
     const Group& g = m_groups[r.group];
+    std::set<int64_t> ids;
     if (r.header || (r.stack > 0 && g.aumid != m_expanded)) {  // a collapsed stack goes as a whole
-        for (int t : g.toasts) m_dismissed.insert(m_toasts[t].id);
+        for (int t : g.toasts) ids.insert(m_toasts[t].id);
     } else if (r.toast >= 0) {
-        m_dismissed.insert(m_toasts[r.toast].id);
+        ids.insert(m_toasts[r.toast].id);
+    }
+    Leave(std::move(ids), false);
+}
+
+float NotificationCenter::Elapsed(ULONGLONG since, float ms) const {
+    const float t = static_cast<float>(GetTickCount64() - since) * std::max(0.25f, m_settings.animationSpeed) / ms;
+    return std::clamp(t, 0.f, 1.f);
+}
+
+void NotificationCenter::Leave(std::set<int64_t> ids, bool all) {
+    if (m_leaveAt) CommitLeave();  // a second removal before the first one finished
+    if (!all && ids.empty()) return;
+    m_leaving = std::move(ids);
+    m_leavingAll = all;
+    m_leaveAt = GetTickCount64();
+    m_hoverRow = -1;
+    if (m_settings.reduceMotion == 1) CommitLeave();
+    Kick();
+}
+
+void NotificationCenter::CommitLeave() {
+    if (!m_leaveAt) return;
+    std::map<int64_t, float> before;
+    for (const Row& r : m_rows)
+        if (!r.header) before[m_toasts[r.toast].id] = r.y;
+    if (m_leavingAll) {
+        for (const Toast& t : m_all) m_clearedBefore = std::max(m_clearedBefore, t.arrival);
+        m_dismissed.clear();
+        m_expanded.clear();
+    } else {
+        m_dismissed.insert(m_leaving.begin(), m_leaving.end());
     }
     SaveDismissed();
+    m_leaveAt = 0;
+    m_leaving.clear();
+    m_leavingAll = false;
     m_hoverRow = -1;
     Pull(false);
-    Kick();
+    m_shift.clear();
+    for (const Row& r : m_rows) {
+        if (r.header) continue;
+        const auto was = before.find(m_toasts[r.toast].id);
+        if (was != before.end() && was->second != r.y) m_shift[was->first] = was->second - r.y;
+    }
+    m_shiftAt = m_shift.empty() || m_settings.reduceMotion == 1 ? 0 : GetTickCount64();
 }
 
 std::wstring NotificationCenter::When(uint64_t arrival) const {
@@ -387,11 +430,7 @@ std::wstring NotificationCenter::When(uint64_t arrival) const {
 void NotificationCenter::Activate(Part part, int index) {
     switch (part) {
     case Part::Clear:
-        for (const Toast& t : m_all) m_clearedBefore = std::max(m_clearedBefore, t.arrival);
-        m_dismissed.clear();
-        SaveDismissed();
-        m_expanded.clear();
-        Pull(false);
+        Leave({}, true);
         break;
     case Part::Gear:
         ShellExecuteW(nullptr, L"open", L"ms-settings:notifications", nullptr, nullptr, SW_SHOWNORMAL);
@@ -491,6 +530,14 @@ void NotificationCenter::Tick() {
     for (Spring* sp : {&m_open, &m_scroll, &m_press}) {
         sp->Step(dt);
         settled = settled && sp->Settled();
+    }
+    if (m_leaveAt) {  // the last card of "Clear all" starts 6 steps late
+        if (Elapsed(m_leaveAt, kLeaveMs + (m_leavingAll ? 6 * kLeaveStep : 0.f)) >= 1.f) CommitLeave();
+        settled = false;
+    }
+    if (m_shiftAt) {
+        if (Elapsed(m_shiftAt, kShiftMs) >= 1.f) m_shiftAt = 0;
+        settled = false;
     }
     if (m_castAt) {
         if (GetTickCount64() - m_castAt < static_cast<ULONGLONG>((kCastMs + 8 * kCastStep) / std::max(0.25f, m_settings.animationSpeed)))
@@ -895,14 +942,20 @@ void NotificationCenter::Render() {
         f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
     }
     std::vector<Hit> cardHits;
-    int order = 0;
+    int order = 0, leaveOrder = 0;
     float stackTop = 0.f;
     bool seenStack = false;
     for (const Row& r : m_rows) {
         float y = m_listTop + r.y - m_scroll.value;
         if (y + r.h + 20.f < m_listTop - 8.f || y > m_listBottom) continue;
         const size_t before = m_hits.size();
-        float shown = 1.f;
+        float shown = 1.f, aside = 0.f;
+        const int64_t id = r.header ? 0 : m_toasts[r.toast].id;
+        if (m_shiftAt) {  // closing the gap a removed card left
+            const auto moved = m_shift.find(id);
+            const float remaining = 1.f - Elapsed(m_shiftAt, kShiftMs);
+            if (moved != m_shift.end()) y += moved->second * remaining * remaining * remaining;
+        }
         if (m_castAt && (m_castGroup < 0 || r.group == m_castGroup)) {
             if (!seenStack) stackTop = y, seenStack = true;
             const float p = CastPhase(order++);
@@ -910,7 +963,18 @@ void NotificationCenter::Render() {
             // on opening each card rises into place; a stack's cards slide down out of its top
             y += m_castGroup < 0 ? (1.f - p) * 34.f : (stackTop - y) * (1.f - p);
         }
+        if (m_leaveAt && (m_leavingAll || m_leaving.count(id))) {  // slide out to the side and fade
+            const float delay = m_leavingAll ? std::min(leaveOrder++, 6) * kLeaveStep : 0.f;
+            const float ms = static_cast<float>(GetTickCount64() - m_leaveAt) * std::max(0.25f, m_settings.animationSpeed);
+            const float t = std::clamp(ms - delay, 0.f, kLeaveMs) / kLeaveMs;
+            aside = t * t * (kW - kPad);
+            shown *= 1.f - t;
+        }
+        D2D1_MATRIX_3X2_F was;
+        m_ctx->GetTransform(&was);
+        if (aside != 0.f) m_ctx->SetTransform(D2D1::Matrix3x2F::Translation(L10n::Rtl() ? -aside : aside, 0.f) * was);
         DrawCard(r, y, a * shown);
+        m_ctx->SetTransform(was);
         cardHits.insert(cardHits.end(), m_hits.begin() + static_cast<std::ptrdiff_t>(before), m_hits.end());
         m_hits.resize(before);
     }

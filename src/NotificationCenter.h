@@ -81,6 +81,10 @@ private:
     void LayoutRows();
     void Activate(Part part, int index);
     void Dismiss(int row);
+    // Removal: the cards slide out to the side first, then the ones below close the gap.
+    void Leave(std::set<int64_t> ids, bool all);
+    void CommitLeave();
+    float Elapsed(ULONGLONG since, float ms) const;  // 0 .. 1 of a motion lasting ms
     void SaveDismissed();
     std::wstring When(uint64_t arrival) const;
 
@@ -145,6 +149,10 @@ private:
     int m_castGroup = -1;    // -1 every card, else the stack that is fanning out
     void Cast(int group);
     float CastPhase(int order) const;  // 0 not there yet .. 1 in place, overshooting a little
+    std::set<int64_t> m_leaving;        // toast ids on their way out
+    bool m_leavingAll = false;          // "Clear all"
+    ULONGLONG m_leaveAt = 0, m_shiftAt = 0;
+    std::map<int64_t, float> m_shift;   // toast id -> how far below its new place it was
     int m_hoverRow = -1, m_pressRow = -1;
     Part m_downPart = Part::None;
     int m_downIndex = -1;
