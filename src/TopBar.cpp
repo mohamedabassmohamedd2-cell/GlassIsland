@@ -984,13 +984,17 @@ void TopBar::Render() {
     }
 
     {
-        const float ht = Pill() ? m_bandT + 2.f : kPadY, hb = Pill() ? m_bandB - 2.f : kHeight - kPadY;
-        const float hr = Pill() ? (hb - ht) / 2 : 8.f;
+        // In the corner pill the highlight is a compact rounded tile, like the dock's: at most
+        // 32 high and a little narrower than the target, so it never stands up as a tall oval.
+        const float inset = Pill() ? std::max(2.f, (m_bandB - m_bandT - 32.f) / 2) : 0.f;
+        const float ht = Pill() ? m_bandT + inset : kPadY, hb = Pill() ? m_bandB - inset : kHeight - kPadY;
+        const float hr = Pill() ? 10.f : 8.f;
+        const float trim = Pill() ? 3.f : 0.f;  // taken off each side
         if (m_actA.value > 0.01f) {  // the open panel's icon: a brighter pill with a fine rim
             for (const Hit& h : m_hits)
                 if (h.part == m_actPart && (m_actPart != Part::Tray || h.index == m_actIndex)) {
                     const float a = std::min(m_actA.value, 1.f);
-                    const D2D1_ROUNDED_RECT rr{{h.rc.left, ht, h.rc.right, hb}, hr, hr};
+                    const D2D1_ROUNDED_RECT rr{{h.rc.left + trim, ht, h.rc.right - trim, hb}, hr, hr};
                     m_solid->SetColor(White(0.24f * a));
                     ctx->FillRoundedRectangle(Theme::Round(rr), m_solid.Get());
                     m_solid->SetColor(White(0.22f * a));
@@ -999,7 +1003,7 @@ void TopBar::Render() {
                 }
         }
         if (m_hlA.value > 0.01f) {  // gliding hover pill
-            const float w = std::max(m_hlW.value, 4.f);
+            const float w = std::max(m_hlW.value - 2 * trim, 4.f);
             m_solid->SetColor(White(0.20f * std::min(m_hlA.value, 1.f)));
             ctx->FillRoundedRectangle(Theme::Round({{m_hlX.value - w / 2, ht, m_hlX.value + w / 2, hb}, hr, hr}), m_solid.Get());
         }
