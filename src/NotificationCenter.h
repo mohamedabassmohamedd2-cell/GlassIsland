@@ -81,7 +81,7 @@ private:
     void LayoutRows();
     void Activate(Part part, int index);
     void Dismiss(int row);
-    // Removal: the cards slide out to the side first, then the ones below close the gap.
+    // Removal: the cards shrink away first, then the ones below close the gap.
     void Leave(std::set<int64_t> ids, bool all);
     void CommitLeave();
     float Elapsed(ULONGLONG since, float ms) const;  // 0 .. 1 of a motion lasting ms

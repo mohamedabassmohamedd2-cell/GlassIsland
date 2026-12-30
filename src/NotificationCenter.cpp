@@ -48,7 +48,7 @@ int DayOfWeek(int y, int m, int day) {  // 0 = Sunday
 
 float CardHeight(const Toast& t) { return t.body.empty() ? 60.f : 80.f; }
 constexpr float kCastMs = 340.f, kCastStep = 55.f;  // one card's flight; the gap before the next leaves
-constexpr float kLeaveMs = 200.f, kLeaveStep = 35.f, kShiftMs = 220.f;  // a removed card; the gap closing
+constexpr float kLeaveMs = 240.f, kLeaveStep = 35.f, kShiftMs = 220.f;  // a removed card; the gap closing
 }  // namespace
 
 NotificationCenter::~NotificationCenter() {
@@ -949,7 +949,7 @@ void NotificationCenter::Render() {
         float y = m_listTop + r.y - m_scroll.value;
         if (y + r.h + 20.f < m_listTop - 8.f || y > m_listBottom) continue;
         const size_t before = m_hits.size();
-        float shown = 1.f, aside = 0.f;
+        float shown = 1.f, size = 1.f;
         const int64_t id = r.header ? 0 : m_toasts[r.toast].id;
         if (m_shiftAt) {  // closing the gap a removed card left
             const auto moved = m_shift.find(id);
@@ -963,16 +963,16 @@ void NotificationCenter::Render() {
             // on opening each card rises into place; a stack's cards slide down out of its top
             y += m_castGroup < 0 ? (1.f - p) * 34.f : (stackTop - y) * (1.f - p);
         }
-        if (m_leaveAt && (m_leavingAll || m_leaving.count(id))) {  // slide out to the side and fade
+        if (m_leaveAt && (m_leavingAll || m_leaving.count(id))) {  // shrink away where it is
             const float delay = m_leavingAll ? std::min(leaveOrder++, 6) * kLeaveStep : 0.f;
             const float ms = static_cast<float>(GetTickCount64() - m_leaveAt) * std::max(0.25f, m_settings.animationSpeed);
             const float t = std::clamp(ms - delay, 0.f, kLeaveMs) / kLeaveMs;
-            aside = t * t * (kW - kPad);
+            size = 1.f - 0.45f * t * t;
             shown *= 1.f - t;
         }
         D2D1_MATRIX_3X2_F was;
         m_ctx->GetTransform(&was);
-        if (aside != 0.f) m_ctx->SetTransform(D2D1::Matrix3x2F::Translation(L10n::Rtl() ? -aside : aside, 0.f) * was);
+        if (size != 1.f) m_ctx->SetTransform(D2D1::Matrix3x2F::Scale(size, size, {kW / 2, y + r.h / 2}) * was);
         DrawCard(r, y, a * shown);
         m_ctx->SetTransform(was);
         cardHits.insert(cardHits.end(), m_hits.begin() + static_cast<std::ptrdiff_t>(before), m_hits.end());
