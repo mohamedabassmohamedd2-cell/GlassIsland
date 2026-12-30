@@ -750,13 +750,27 @@ D2D1_COLOR_F Mix(D2D1_COLOR_F a, D2D1_COLOR_F b, float t) {
 }
 }  // namespace
 
+D2D1_COLOR_F ControlCenter::Tint(Part part) {
+    switch (part) {
+    case Part::Wifi: return D2D1::ColorF(0x2F7CF6);       // blue
+    case Part::Bluetooth: return D2D1::ColorF(0x0E9BB8);  // teal
+    case Part::Hotspot: return D2D1::ColorF(0x2A9D55);    // green
+    case Part::Airplane: return D2D1::ColorF(0xE0761A);   // orange
+    case Part::Dark: return D2D1::ColorF(0x5D53D6);       // indigo
+    case Part::Focus: return D2D1::ColorF(0x9D4EC4);      // purple
+    case Part::Night: return D2D1::ColorF(0xC98A06);      // amber
+    case Part::Mic: return D2D1::ColorF(0xD93D48);        // red: muted
+    default: return kBlue;
+    }
+}
+
 void ControlCenter::DrawToggle(Part part, D2D1_POINT_2F c, float r, wchar_t glyph, bool on, bool enabled, float alpha) {
     const float t = OnAnim(part, on);
     r *= PressScale(part);
-    m_solid->SetColor(Mix(White((enabled ? 0.16f : 0.07f) * alpha), WithAlpha(kBlue, alpha), t));
+    m_solid->SetColor(Mix(White((enabled ? 0.16f : 0.07f) * alpha), WithAlpha(Tint(part), alpha), t));
     m_ctx->FillEllipse({c, r, r}, m_solid.Get());
     if (t > 0.01f && t < 0.99f) {  // a soft ring blooms out as it turns on
-        m_solid->SetColor(WithAlpha(kBlue, alpha * 0.35f * (1.f - t) * (on ? 1.f : 0.f)));
+        m_solid->SetColor(WithAlpha(Tint(part), alpha * 0.35f * (1.f - t) * (on ? 1.f : 0.f)));
         m_ctx->DrawEllipse({c, r + 4.f * t, r + 4.f * t}, m_solid.Get(), 1.5f);
     }
     Glyph(glyph, m_fmtGlyph.Get(), {c.x - r, c.y - r, c.x + r, c.y + r},
@@ -798,7 +812,7 @@ void ControlCenter::VSlider(const D2D1_RECT_F& t, float value, wchar_t glyph, fl
 void ControlCenter::DrawSwitch(Part part, const D2D1_RECT_F& rc, bool on, float alpha) {
     const float h = rc.bottom - rc.top, r = h / 2;
     const float t = OnAnim(part, on);
-    m_solid->SetColor(Mix(White(0.18f * alpha), WithAlpha(kBlue, alpha), t));
+    m_solid->SetColor(Mix(White(0.18f * alpha), WithAlpha(Tint(part), alpha), t));
     m_ctx->FillRoundedRectangle(Theme::Round({rc, r, r}), m_solid.Get());
     const float kr = (r - 2.f) * PressScale(part), kx = rc.left + r + (rc.right - rc.left - 2.f * r) * t;
     m_solid->SetColor(D2D1::ColorF(1.f, 1.f, 1.f, alpha));  // the knob is white in both themes
@@ -934,7 +948,7 @@ void ControlCenter::DrawConn(const D2D1_RECT_F& rc, float alpha, int only) {
                                         : D2D1_RECT_F{rc.left + i * (half + kRadioGap), rc.top,
                                                       rc.left + i * (half + kRadioGap) + half, rc.bottom};
         const float t = OnAnim(it.part, it.on), k = PressScale(it.part) * (1.f + 0.5f * t * (1.f - t));  // the icon pops as it flips
-        m_solid->SetColor(Mix(White((it.enabled ? 0.08f : 0.04f) * alpha), WithAlpha(kBlue, 0.92f * alpha), t));
+        m_solid->SetColor(Mix(White((it.enabled ? 0.08f : 0.04f) * alpha), WithAlpha(Tint(it.part), 0.92f * alpha), t));
         m_ctx->FillRoundedRectangle(Theme::Round({c, r, r}), m_solid.Get());
         m_solid->SetColor(White((0.07f + 0.08f * t) * alpha));
         m_ctx->DrawRoundedRectangle(Theme::Round({{c.left + 0.5f, c.top + 0.5f, c.right - 0.5f, c.bottom - 0.5f}, r, r}), m_solid.Get(), 1.f);
@@ -1151,7 +1165,7 @@ void ControlCenter::Render() {
             const D2D1_RECT_F& b = *t.rc;
             const float dx = (b.right - b.left) * (1.f - k) / 2.f, dy = (b.bottom - b.top) * (1.f - k) / 2.f;
             const D2D1_RECT_F r{b.left + dx, b.top + dy, b.right - dx, b.bottom - dy};
-            m_solid->SetColor(Mix(White(0.065f * rest), WithAlpha(kBlue, 0.9f * rest), on));
+            m_solid->SetColor(Mix(White(0.065f * rest), WithAlpha(Tint(t.part), 0.9f * rest), on));
             m_ctx->FillRoundedRectangle(Theme::Round({r, 16.f, 16.f}), m_solid.Get());
             m_solid->SetColor(White((0.07f + 0.08f * on) * rest));
             m_ctx->DrawRoundedRectangle(Theme::Round({{r.left + 0.5f, r.top + 0.5f, r.right - 0.5f, r.bottom - 0.5f}, 16.f, 16.f}),
@@ -1252,12 +1266,13 @@ void ControlCenter::Render() {
 
     if (m_hvA.value > 0.01f && m_drag == Part::None) {  // hover highlight, on top of the module it marks
         const D2D1_RECT_F hr{m_hvL.value, m_hvT.value, m_hvR.value, m_hvB.value};
-        const float rad = std::min(14.f, (hr.bottom - hr.top) / 2);
+        const float high = hr.bottom - hr.top;
+        const float rad = std::min(hr.right - hr.left > 1.6f * high ? kModR : 16.f, high / 2);
         const float k = std::min(m_hvA.value, 1.f) * a;
-        m_solid->SetColor(Theme::Accent(0.20f * k));
+        m_solid->SetColor(White(0.14f * k));  // white, not the accent: it must show on a lit tile too
         m_ctx->FillRoundedRectangle(Theme::Round({hr, rad, rad}), m_solid.Get());
-        m_solid->SetColor(Theme::Accent(0.95f * k));
-        m_ctx->DrawRoundedRectangle(Theme::Round({hr, rad, rad}), m_solid.Get(), 1.5f);
+        m_solid->SetColor(White(0.90f * k));
+        m_ctx->DrawRoundedRectangle(Theme::Round({hr, rad, rad}), m_solid.Get(), 2.f);
     }
 
     m_ctx->SetTransform(D2D1::Matrix3x2F::Identity());
@@ -1275,7 +1290,13 @@ void ControlCenter::UpdateHover(const Hit* h) {
     m_hoverIndex = index;
     if (h) {
         const bool snap = true;  // no gliding, stretching box between items: it appears where you point and fades
-        const float v[4] = {h->rc.left, h->rc.top, h->rc.right, h->rc.bottom};
+        float v[4] = {h->rc.left, h->rc.top, h->rc.right, h->rc.bottom};
+        // Wi-Fi and Bluetooth have two click areas; the box goes round the whole capsule
+        const bool more = part == Part::WifiMore || part == Part::BtMore;
+        if (more || part == Part::Wifi || part == Part::Bluetooth) {
+            v[0] = h->rc.left - (more ? 52.f : 0.f);
+            v[2] = v[0] + (m_rcConn.right - m_rcConn.left - kRadioGap) / 2;
+        }
         Spring* sp[4] = {&m_hvL, &m_hvT, &m_hvR, &m_hvB};
         for (int i = 0; i < 4; ++i) {
             if (snap) sp[i]->SetImmediate(v[i]);
