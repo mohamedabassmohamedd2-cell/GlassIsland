@@ -750,7 +750,7 @@ D2D1_COLOR_F Mix(D2D1_COLOR_F a, D2D1_COLOR_F b, float t) {
 }
 }  // namespace
 
-D2D1_COLOR_F ControlCenter::Tint(Part part) {
+D2D1_COLOR_F ControlCenter::Tint(Part part) const {
     switch (part) {
     case Part::Wifi: return D2D1::ColorF(0x2F7CF6);       // blue
     case Part::Bluetooth: return D2D1::ColorF(0x0E9BB8);  // teal
@@ -760,6 +760,8 @@ D2D1_COLOR_F ControlCenter::Tint(Part part) {
     case Part::Focus: return D2D1::ColorF(0x9D4EC4);      // purple
     case Part::Night: return D2D1::ColorF(0xC98A06);      // amber
     case Part::Mic: return D2D1::ColorF(0xD93D48);        // red: muted
+    case Part::Power:  // efficiency green, balanced blue, performance red
+        return D2D1::ColorF(m_power == 0 ? 0x2A9D55 : m_power == 2 ? 0xD93D48 : 0x2F7CF6);
     default: return kBlue;
     }
 }
@@ -1155,7 +1157,7 @@ void ControlCenter::Render() {
             {Part::Night, &m_rcNight, kGSun, L"Night light", m_night == 1, true},
             {Part::Mic, &m_rcMic, m_mic == 1 ? kGMicOff : kGMic, m_mic == 1 ? L"Mic muted" : m_mic == 0 ? L"Mic on" : L"No mic",
              m_mic == 1, m_mic >= 0},
-            {Part::Power, &m_rcPower, m_power == 0 ? kGLeaf : m_power == 2 ? kGBolt : kGSliders, PowerName(m_power), false, true},
+            {Part::Power, &m_rcPower, m_power == 0 ? kGLeaf : m_power == 2 ? kGBolt : kGSliders, PowerName(m_power), true, true},  // always lit, in the mode's colour
             {Part::Cast, &m_rcCast, kGCast, L"Cast", false, true},
             {Part::Project, &m_rcProject, kGProject, L"Project", false, true},
         };

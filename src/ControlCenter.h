@@ -173,7 +173,7 @@ private:
     int m_hoverIndex = -1;
     bool m_tracking = false;
     void UpdateHover(const Hit* h);
-    static D2D1_COLOR_F Tint(Part part);  // each switch has its own colour when on
+    D2D1_COLOR_F Tint(Part part) const;  // each switch has its own colour when on
     Part m_pressPart = Part::None, m_downPart = Part::None, m_drag = Part::None;
     int m_downIndex = -1;
     std::vector<Hit> m_hits;
