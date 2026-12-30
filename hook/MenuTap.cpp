@@ -14,6 +14,7 @@
 #include <winrt/Microsoft.UI.Xaml.Controls.Primitives.h>
 #include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <cstdio>
+#include <share.h>
 #include <string>
 #include <vector>
 #include "../src/MenuHookShared.h"
@@ -34,8 +35,8 @@ void Log(const wchar_t* text) {
     wchar_t path[MAX_PATH];
     if (!GetEnvironmentVariableW(L"LOCALAPPDATA", path, MAX_PATH)) return;
     const std::wstring file = std::wstring(path) + L"\\GlassIsland\\menus-tap.log";
-    FILE* f = nullptr;
-    if (_wfopen_s(&f, file.c_str(), L"a, ccs=UTF-8") || !f) return;
+    FILE* f = _wfsopen(file.c_str(), L"a, ccs=UTF-8", _SH_DENYNO);  // readable while Explorer writes
+    if (!f) return;
     fwprintf(f, L"%s\n", text);
     fclose(f);
 }
