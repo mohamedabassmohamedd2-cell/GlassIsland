@@ -185,7 +185,13 @@ void Island::DrawExpMedia(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float 
 
     m_res.solid->SetColor(White(a));
     L10n::DrawText(ctx, m_media.title.c_str(), static_cast<UINT32>(m_media.title.size()), m_fmtTitle.Get(),
-                  {L + 88, T + 32, R, T + 56}, m_res.solid.Get());
+                  {L + 88, T + 32, R - 34.f, T + 56}, m_res.solid.Get());
+    // the equalizer beside the title: follows the sound, rests low when paused
+    for (int i = 0; i < 4; ++i) {
+        const float h = Bar(i, 4.f) * 1.25f, x = R - 24.f + i * 6.f, cy = T + 44.f;
+        m_res.solid->SetColor(Rgb(tint, 0.95f * a));
+        ctx->FillRoundedRectangle(Theme::Round({{x, cy - h / 2, x + 3.5f, cy + h / 2}, 1.75f, 1.75f}), m_res.solid.Get());
+    }
     if (const std::wstring* line = CurrentLyric()) {
         m_res.solid->SetColor(Rgb(tint, a * std::clamp(m_lyricA.value, 0.f, 1.f)));
         L10n::DrawText(ctx, line->c_str(), static_cast<UINT32>(line->size()), m_fmtArtist.Get(), {L + 88, T + 57, R, T + 78},

@@ -446,7 +446,7 @@ void Island::UpdateTargets() {
     else
         KillTimer(m_hwnd, kTimerProgress);
     // Audio-reactive equalizer: 20 samples/s, only while bars are on screen and music plays.
-    const bool meter = m_settings.reactiveBars && peakSource && m_media.playing && (v == kIdleMedia || v == kPeekMedia);
+    const bool meter = m_settings.reactiveBars && peakSource && m_media.playing && (v == kIdleMedia || v == kPeekMedia || v == kExpMedia);
     if (meter != m_meterOn) {
         m_meterOn = meter;
         if (meter)
