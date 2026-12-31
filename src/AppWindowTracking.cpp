@@ -157,6 +157,8 @@ HMONITOR App::FullscreenMonitor() const {
     for (const wchar_t* c : {L"Progman", L"WorkerW", L"Shell_TrayWnd", L"Shell_SecondaryTrayWnd"})
         if (!wcscmp(cls, c)) return nullptr;  // the desktop covers the monitor too
     if (!IsWindowVisible(fg) || IsIconic(fg)) return nullptr;
+    // a click-through sheet over the screen (screen-control glow, overlays) is not an app in fullscreen
+    if (GetWindowLongW(fg, GWL_EXSTYLE) & WS_EX_TRANSPARENT) return nullptr;
     QUERY_USER_NOTIFICATION_STATE q{};
     const HMONITOR mon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
     if (SUCCEEDED(SHQueryUserNotificationState(&q)) && (q == QUNS_RUNNING_D3D_FULL_SCREEN || q == QUNS_PRESENTATION_MODE))

@@ -39,6 +39,10 @@ The installer does not require administrator rights. It installs under `%LOCALAP
 - **Display**: the main display or the 1st/2nd/3rd display from the left.
 - Over a maximized window the pill shrinks to a quarter of its size; in a full-screen game or video it steps aside.
 
+### Explorer (experimental)
+
+- **Glass right-click menus** (Settings, Appearance; off by default). Loads a library built from `hook/` into Explorer and styles its WinUI menus through XAML Diagnostics. Ctrl+Shift+Win+M turns it off; it also turns itself off if Explorer restarts. Building it needs the Windows App Runtime that ships with Windows. Antivirus software may question a library loaded into Explorer.
+
 ### Taskbar, dock and Start
 - **Dock** with a Fluent look (hover tiles, app indicators) or the classic magnifying look. Scroll over an app icon to change that app's volume; middle-click a window preview to close it. **Search button** can be hidden.
 - **Replace the Windows taskbar** (Top bar tab) with a tray pill (Wi-Fi, volume, battery, clock) that can sit at the bottom right beside the dock. Ctrl+Shift+Win+T always brings Windows' taskbar back.

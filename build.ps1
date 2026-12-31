@@ -6,6 +6,8 @@ if (-not (Test-Path $vswhere)) { throw "Visual Studio Build Tools not found. Ins
 $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if (-not $vs) { throw "C++ tools (MSVC) not found in Visual Studio Build Tools." }
 
+# the dev shell calls vswhere by name; without this it prints "'vswhere.exe' is not recognized"
+$env:PATH = "$(Split-Path $vswhere);$env:PATH"
 Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
 Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64' | Out-Null
 

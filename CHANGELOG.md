@@ -5,6 +5,13 @@ A Dynamic Island and liquid-glass taskbar for Windows 11, written in native C++
 engine, and it draws 0 frames when nothing moves.
 
 ## Unreleased
+- **Glass right-click menus** in Explorer (experimental, off by default): a small library loaded into Explorer styles its menus. It turns itself off if Explorer restarts, on Ctrl+Shift+Win+M, and goes idle when GlassIsland exits. Don't run it beside another Explorer styler.
+- **Island** is a small dot over maximized windows; the resting island shows the song's name, and the open card has equalizer bars. A grey album cover no longer washes the card out, and click-through full-screen overlays no longer count as a full-screen app.
+- **Dock** steps aside when the window in use reaches under it and comes up with the corner pill. Windows are no longer nudged down when the bar is at the bottom.
+- **Quick settings**: a colour for each switch and power mode, a hover outline that shows on lit tiles, and on ASUS laptops the power button also sets the Silent / Performance / Turbo profile.
+- **Notification center**: removed cards shrink away and the list closes the gap.
+- **No drop shadow** around the glass panels.
+- **Start with Windows** also recognises a logon task named GlassIsland.
 - **Quick settings** laid out like a phone: switches beside two tall brightness and volume sliders. **Dock**: every app icon sits on the same rounded square.
 - **Phone-inspired design**: a black island, rounder corners everywhere, a Start menu with date and time widgets, app icons on soft rounded squares and search at the bottom, and a notification panel that opens with a large clock.
 - **Now playing card** takes its colour from the album cover.
