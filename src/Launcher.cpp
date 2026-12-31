@@ -329,7 +329,7 @@ bool Launcher::Create(HINSTANCE instance, const Settings& settings, Gpu* gpu, Ba
 
     m_open.ConfigurePreset(Spring::Preset::Fluid, 0.002f);
     m_page.ConfigurePreset(Spring::Preset::Fluid, 0.001f);
-    m_scroll.Configure(260.f, 2.f * std::sqrt(260.f), 0.3f);
+    m_scroll.Configure(200.f, 2.f * std::sqrt(200.f), 0.3f);  // a longer glide
     m_search.ConfigurePreset(Spring::Preset::Fluid, 0.003f);
     m_spotH.ConfigurePreset(Spring::Preset::Fluid, 0.2f);
     m_swap.Configure(380.f, 2.f * std::sqrt(380.f) * 0.86f, 0.001f);
@@ -552,7 +552,7 @@ void Launcher::Open() {
     if (compositor && rising) {
         m_lpOpenAt.QuadPart = 0;
         Tick();  // a reopen during the fade-out has not drawn since it closed
-        m_renderer.Animate(true, 0.f, 14.f * m_dpi / 96.f, 0.32f / std::max(0.25f, m_settings.animationSpeed), 0.88f,
+        m_renderer.Animate(true, 0.f, 14.f * m_dpi / 96.f, 0.38f / std::max(0.25f, m_settings.animationSpeed), 0.82f,
                            m_orbitX * m_dpi / 96.f, m_orbitBottom * m_dpi / 96.f);
     }
     Kick();

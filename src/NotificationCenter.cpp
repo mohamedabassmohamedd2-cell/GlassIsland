@@ -238,7 +238,7 @@ void NotificationCenter::Open() {
     SetTimer(m_hwnd, kTimerRefresh, 30000, nullptr);  // "5m ago" stays true
     if (rising) {
         Tick();
-        m_renderer.Animate(true, 28.f * m_dpi / 96.f, 0.f, 0.32f / std::max(0.25f, m_settings.animationSpeed), 0.9f,
+        m_renderer.Animate(true, 28.f * m_dpi / 96.f, 0.f, 0.38f / std::max(0.25f, m_settings.animationSpeed), 0.84f,
                            (kM + kW - 30.f) * m_dpi / 96.f, (kM + m_h) * m_dpi / 96.f);
     }
     Kick();

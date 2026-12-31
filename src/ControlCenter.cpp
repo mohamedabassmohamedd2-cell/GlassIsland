@@ -242,6 +242,8 @@ void ControlCenter::ToggleWifi() {
 void ControlCenter::Warm() {
     if (!m_hwnd || IsWindowVisible(m_hwnd)) return;
     m_dark = SysControls::DarkMode();
+    m_sys.Start(m_hwnd, kMsgSys);  // radios answer in the background now, not on the first open
+    m_sys.RefreshStatus();
     PullQuick();
     m_open.SetImmediate(0.f);
     m_expand.SetImmediate(0.f);
@@ -288,7 +290,7 @@ void ControlCenter::Open() {
     ForceForeground();
     if (rising) {
         Tick();
-        m_renderer.Animate(true, 0.f, (m_bottom ? 14.f : -14.f) * m_dpi / 96.f, 0.32f / std::max(0.25f, m_settings.animationSpeed), 0.88f,
+        m_renderer.Animate(true, 0.f, (m_bottom ? 14.f : -14.f) * m_dpi / 96.f, 0.38f / std::max(0.25f, m_settings.animationSpeed), 0.82f,
                            (kM + kW - 30.f) * m_dpi / 96.f, (m_bottom ? PanelTop() + m_h : PanelTop()) * m_dpi / 96.f);
     }
     Kick();

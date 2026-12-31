@@ -353,7 +353,7 @@ struct OrbitAllLayout {
     float letterY[27];
     float total = 0.f;
 };
-OrbitAllLayout LayoutOrbitAll(const std::vector<AppEntry>& apps) {
+OrbitAllLayout BuildOrbitAll(const std::vector<AppEntry>& apps) {
     OrbitAllLayout l;
     std::fill(std::begin(l.letterY), std::end(l.letterY), -1.f);
     std::vector<int> bySlot[27];
@@ -371,6 +371,19 @@ OrbitAllLayout LayoutOrbitAll(const std::vector<AppEntry>& apps) {
     }
     l.total = y;
     return l;
+}
+
+// All apps is asked for several times a frame while it scrolls: sort and place once per app list.
+const OrbitAllLayout& LayoutOrbitAll(const std::vector<AppEntry>& apps) {
+    static OrbitAllLayout cache;
+    static const AppEntry* data = nullptr;
+    static size_t count = 0;
+    if (apps.data() != data || apps.size() != count) {
+        cache = BuildOrbitAll(apps);
+        data = apps.data();
+        count = apps.size();
+    }
+    return cache;
 }
 }  // namespace
 
@@ -455,7 +468,7 @@ float Launcher::OrbitAllMaxScroll() const {
 }
 
 float Launcher::OrbitAllLetterY(int letter) const {
-    const OrbitAllLayout l = LayoutOrbitAll(m_apps);
+    const OrbitAllLayout& l = LayoutOrbitAll(m_apps);
     for (int k = std::clamp(letter, 0, 26); k < 27; ++k)  // a letter with no apps: the next one that has some
         if (l.letterY[k] >= 0.f) return l.letterY[k];
     return l.total;
@@ -485,7 +498,7 @@ void Launcher::BuildHitsSpot() {
         }
         if (m_query.empty() && m_orbitAll) {
             const float listT = g.T + kOrbitAllListT, listB = listT + kOrbitAllListH;
-            const OrbitAllLayout l = LayoutOrbitAll(m_apps);
+            const OrbitAllLayout& l = LayoutOrbitAll(m_apps);
             const float gx = g.L, gy = listT + 4.f - m_scroll.value;
             const float cellW = kOrbitAllGridW / kOrbitAllCols;
             for (const auto& c : l.cells) {
@@ -882,7 +895,7 @@ void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
         DrawText(std::to_wstring(count) + L" apps", m_fmtSub.Get(), {g.R - 70.f, titleT + 2.f, g.R, titleT + 30.f}, 0.5f * al);
         m_solid->SetColor(White(0.07f * al));
         m_ctx->FillRectangle({g.L, listT - 1.f, g.R, listT}, m_solid.Get());
-        const OrbitAllLayout lay = LayoutOrbitAll(m_apps);
+        const OrbitAllLayout& lay = LayoutOrbitAll(m_apps);
         const float gx = g.L, gy = listT + 4.f - m_scroll.value, cellW = kOrbitAllGridW / kOrbitAllCols;
         m_ctx->PushAxisAlignedClip({area.left, listT, g.R - kOrbitAllRailW, listB}, D2D1_ANTIALIAS_MODE_ALIASED);
         int current = 0;  // the section at the top of the view, lit on the rail
