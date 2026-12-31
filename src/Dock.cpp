@@ -1437,11 +1437,11 @@ void Dock::Activate(Item* it) {
         if (IsIconic(h)) ShowWindowAsync(h, SW_RESTORE);
         if (!SetForegroundWindow(h)) SwitchToThisWindow(h, TRUE);
     };
-    if (it->Owns(m_fgAtPress)) {
-        if (it->windows.size() == 1)
-            ShowWindowAsync(m_fgAtPress, SW_MINIMIZE);  // click the focused app again: minimize
-        else
-            focus(it->windows.back());  // cycle: bring up the window that has been behind longest
+    if (it->windows.size() > 1) {  // several windows: show them all and let the click on one decide
+        const POINT a = PopupAnchor(it);
+        m_popup.ShowWindows(it->windows, a.x, a.y, it->launch);
+    } else if (it->Owns(m_fgAtPress)) {
+        ShowWindowAsync(m_fgAtPress, SW_MINIMIZE);  // click the focused app again: minimize
     } else {
         focus(it->windows.front());
     }
