@@ -1712,17 +1712,6 @@ LRESULT Launcher::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         }
-        // the wheel on the home view goes down into every app; back at the top, up returns home
-        if (Orbit() && SpotMode() && m_query.empty() && msg == WM_MOUSEWHEEL &&
-            (GET_WHEEL_DELTA_WPARAM(wp) < 0 ? !m_orbitAll : m_orbitAll && m_scroll.target <= 0.f)) {
-            m_orbitAll = !m_orbitAll;
-            SwapPage(m_orbitAll ? 1 : -1);
-            m_scroll.SetImmediate(0.f);
-            m_hoverPart = Part::None;
-            BuildHits();
-            Kick();
-            return 0;
-        }
         if (Orbit() && SpotMode() && m_orbitAll && m_query.empty()) {  // scroll the All apps list
             if (msg == WM_MOUSEWHEEL)
                 m_scroll.target = std::clamp(m_scroll.target - GET_WHEEL_DELTA_WPARAM(wp) / 120.f * 56.f, 0.f, OrbitAllMaxScroll());  // under one row per notch
