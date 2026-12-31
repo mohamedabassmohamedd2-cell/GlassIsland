@@ -418,24 +418,6 @@ void Dock::Render(double now) {
         const float a = std::clamp(it.appear.value, 0.f, 1.f);
         if (a < 0.02f || it.size < 1.f) continue;
         const D2D1_RECT_F rc{it.x - it.size / 2, it.top, it.x + it.size / 2, it.top + it.size};
-        if (Fluent()) {  // a soft tile behind the hovered icon, a fainter one behind the app in front
-            const float hov = std::clamp(it.hov.value, 0.f, 1.f);
-            const float act = std::clamp(it.act.value, 0.f, 1.f) * std::clamp(it.run.value, 0.f, 1.f);
-            const float fill = 0.10f * hov + 0.06f * act * (1.f - hov);
-            if (fill > 0.004f) {
-                const float base = IconSize() * a, pad = std::max(4.f, base * 0.16f);
-                const float tx = it.x, tb = bodyB - 4.f;
-                const D2D1_ROUNDED_RECT tile{{tx - base / 2 - pad, tb - base - 2.f * pad + 2.f, tx + base / 2 + pad, tb}, 14.f, 14.f};
-                m_res.solid->SetColor(White(fill * a));
-                ctx->FillRoundedRectangle(Theme::Round(tile), m_res.solid.Get());
-                if (hov > 0.01f) {  // the one you are on: accent, like every other list
-                    m_res.solid->SetColor(Theme::Accent(0.24f * hov * a));
-                    ctx->FillRoundedRectangle(Theme::Round(tile), m_res.solid.Get());
-                    m_res.solid->SetColor(Theme::Accent(0.95f * hov * a));
-                    ctx->DrawRoundedRectangle(Theme::Round(tile), m_res.solid.Get(), 1.f);
-                }
-            }
-        }
         if (it.kind == Item::kStart) {
             DrawStart(ctx, rc, a);
         } else if (it.kind == Item::kSearch) {
