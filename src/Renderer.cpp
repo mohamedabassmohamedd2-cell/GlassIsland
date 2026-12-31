@@ -199,7 +199,7 @@ void Renderer::DrawGlass(const GlassParams& params, ID3D11ShaderResourceView* ba
     ctx->ClearRenderTargetView(m_rtv.Get(), clear);
     GlassParams p = params;
     if (p.scale > 0.f) p.radius = Theme::Corner(p.radius / p.scale) * p.scale;  // crisp corners setting
-    p.light = (Theme::g_light && !m_alwaysDark ? 1.f : 0.f) + (m_noShadow ? 2.f : 0.f);
+    p.light = (Theme::g_light && !m_alwaysDark ? 1.f : 0.f) + 2.f;  // +2: no drop shadow, anywhere
     m_glassUsed = true;
     if (s_native && NativeGlass::Available() && m_native.Attach(m_hwnd)) {
         // the compositor blurs whatever is behind this shape, live, on any monitor
