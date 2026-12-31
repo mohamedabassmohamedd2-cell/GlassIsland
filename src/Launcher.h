@@ -57,7 +57,7 @@ public:
     std::function<void()> onClipboard;  // the Clipboard tile: the notch opens on its Clipboard tab  // built-in tool chosen: 0 Text Extractor, 1 Color Picker
 
 private:
-    enum class Part { None, Search, Pin, AllApp, Recent, Result, AllAppsBtn, BackBtn, User, SettingsBtn, FilesBtn, Power, PageDot, FolderApp, Category, Chip, Tool, PowerAct, Folder };
+    enum class Part { None, Search, Pin, AllApp, Recent, Result, AllAppsBtn, BackBtn, User, SettingsBtn, FilesBtn, Power, PageDot, FolderApp, Category, Chip, Tool, PowerAct };
     int m_lpCat = 0;  // Launchpad filter: 0 All, 1 Pinned, 2 Productivity, 3 Dev Tools, 4 Media & Games, 5 System
     struct Hit {
         Part part;
@@ -170,7 +170,6 @@ private:
     float OrbitAllMaxScroll() const;
     float OrbitAllLetterY(int letter) const;  // 0 = "#", 1..26 = A..Z: where that section starts in the list
     void DrawOrbitHome(const D2D1_RECT_F& area, float alpha);
-    static const wchar_t* SideTarget(int index);  // the Start menu's folder column
     int ChipIndex() const;       // the selected chip: home view, or search scope while typing
     void SwapPage(int direction);  // the new page slides in from the right (+1) or left (-1)
     float SwapShift() const { return (1.f - m_swap.value) * 36.f * m_swapDir; }

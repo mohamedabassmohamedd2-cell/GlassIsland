@@ -314,7 +314,7 @@ bool Launcher::Create(HINSTANCE instance, const Settings& settings, Gpu* gpu, Ba
     const auto L = DWRITE_TEXT_ALIGNMENT_LEADING, C = DWRITE_TEXT_ALIGNMENT_CENTER;
     fmt(L"Segoe UI Variable Text", 17.f, DWRITE_FONT_WEIGHT_NORMAL, L, false, m_fmtSearch);
     fmt(L"Segoe UI Variable Display", 13.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, L, true, m_fmtHeader);
-    fmt(L"Segoe UI Variable Display", 32.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, L, true, m_fmtWidget);  // the widgets' big numbers
+    fmt(L"Segoe UI Variable Display", 34.f, DWRITE_FONT_WEIGHT_LIGHT, L, true, m_fmtWidget);  // the widgets' big numbers
     fmt(L"Segoe UI Variable Text", 12.f, DWRITE_FONT_WEIGHT_NORMAL, C, true, m_fmtLabel);
     fmt(L"Segoe UI Variable Text", 14.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, L, true, m_fmtTitle);
     fmt(L"Segoe UI Variable Text", 12.f, DWRITE_FONT_WEIGHT_NORMAL, L, true, m_fmtSub);
@@ -1444,12 +1444,6 @@ void Launcher::ActivateHit(const Hit& h) {
     case Part::SettingsBtn:
         ShellAsync::Open(L"open", L"ms-settings:", nullptr, nullptr, SW_SHOWNORMAL);
         Close();
-        break;
-    case Part::Folder:
-        if (const wchar_t* target = SideTarget(h.index)) {
-            ShellAsync::Open(L"open", L"explorer.exe", target, nullptr, SW_SHOWNORMAL);
-            Close();
-        }
         break;
     case Part::FilesBtn:
         ShellAsync::Open(L"open", L"explorer.exe", nullptr, nullptr, SW_SHOWNORMAL);
