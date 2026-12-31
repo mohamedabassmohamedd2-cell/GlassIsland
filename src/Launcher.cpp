@@ -1445,6 +1445,12 @@ void Launcher::ActivateHit(const Hit& h) {
         ShellAsync::Open(L"open", L"ms-settings:", nullptr, nullptr, SW_SHOWNORMAL);
         Close();
         break;
+    case Part::Folder:
+        if (const wchar_t* target = SideTarget(h.index)) {
+            ShellAsync::Open(L"open", L"explorer.exe", target, nullptr, SW_SHOWNORMAL);
+            Close();
+        }
+        break;
     case Part::FilesBtn:
         ShellAsync::Open(L"open", L"explorer.exe", nullptr, nullptr, SW_SHOWNORMAL);
         Close();

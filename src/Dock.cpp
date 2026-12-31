@@ -277,7 +277,7 @@ void Dock::CheckCovered() {
     bool covered = false;
     HWND fg = GetForegroundWindow();
     RECT fr{};
-    if (fg && IsTaskbarWindow(fg) && !IsIconic(fg) &&
+    if (fg && IsTaskbarWindow(fg) && !IsIconic(fg) && !(GetWindowLongPtrW(fg, GWL_EXSTYLE) & WS_EX_TRANSPARENT) &&
         SUCCEEDED(DwmGetWindowAttribute(fg, DWMWA_EXTENDED_FRAME_BOUNDS, &fr, sizeof(fr)))) {
         RECT wr;
         GetWindowRect(m_hwnd, &wr);

@@ -274,7 +274,9 @@ constexpr wchar_t kChipGlyphs[] = {0xE71D, 0xE8B7, 0xE713, 0xE90F, 0xE774};
 //   body     a 4 x 4 grid of pinned tiles and "Recent & Shortcuts", or the results, or All apps
 //   bar      Power, Sleep, Lock, Settings and "Show all apps"
 // The height never changes while it is open, so the field never jumps as you type.
-constexpr float kOrbitW = 384.f, kOrbitPad = 14.f, kOrbitR = 34.f, kOrbitHeadH = 84.f, kOrbitChipH = 26.f,
+// two columns: apps and search on the left, the places you keep going to on the right
+constexpr float kOrbitMainW = 384.f, kOrbitSideW = 156.f;
+constexpr float kOrbitW = kOrbitMainW + kOrbitSideW, kOrbitPad = 14.f, kOrbitR = 34.f, kOrbitHeadH = 84.f, kOrbitChipH = 26.f,
                 kOrbitTileH = 72.f, kOrbitGap = 6.f, kOrbitBarH = 40.f, kOrbitRecentRowH = 34.f, kOrbitSearchH = 36.f;
 constexpr int kOrbitCols = 4, kOrbitGridRows = 3, kOrbitMaxRows = kOrbitRows;
 constexpr float kOrbitHeadT = kOrbitPad, kOrbitChipT = kOrbitHeadT + kOrbitHeadH + 10.f,
@@ -288,7 +290,7 @@ constexpr float kOrbitHeadT = kOrbitPad, kOrbitChipT = kOrbitHeadT + kOrbitHeadH
 constexpr float kOrbitAllTitleH = 44.f, kOrbitAllSecH = 30.f, kOrbitAllCellH = 64.f, kOrbitAllRailW = 18.f;
 constexpr int kOrbitAllCols = 4;
 constexpr float kOrbitAllListT = kOrbitChipT + kOrbitAllTitleH, kOrbitAllListH = kOrbitBodyB - kOrbitAllListT;
-constexpr float kOrbitAllGridW = kOrbitW - 2.f * kOrbitPad - kOrbitAllRailW;
+constexpr float kOrbitAllGridW = kOrbitMainW - 2.f * kOrbitPad - kOrbitAllRailW;
 const wchar_t* const kOrbitTabs[] = {L"All", L"Pinned", L"Recent", L"Tools"};
 const wchar_t* const kOrbitScopeNames[] = {L"All", L"Files", L"Settings", L"Web"};
 const wchar_t* const kOrbitScopePrefix[] = {L"", L"file: ", L"set: ", L"web: "};
@@ -307,14 +309,15 @@ int OrbitScopeOf(const std::wstring& q) {  // which scope chip the typed prefix 
 // animating one)
 struct OrbitGeo {
     float L, R, T;
-    D2D1_RECT_F field, avatar, time, day, body, bar;
+    D2D1_RECT_F field, avatar, time, day, body, bar, side;
     D2D1_RECT_F chip[4];
 };
 OrbitGeo MakeOrbitGeo(float left, float bottom) {
     OrbitGeo g{};
     g.T = bottom - kOrbitH;
     g.L = left + kOrbitPad;
-    g.R = left + kOrbitW - kOrbitPad;
+    g.R = left + kOrbitMainW - kOrbitPad;
+    g.side = {left + kOrbitMainW, g.T + kOrbitPad, left + kOrbitW - kOrbitPad, g.T + kOrbitH - kOrbitPad};
     const float ht = g.T + kOrbitHeadT;
     const float mid = (g.L + g.R) / 2.f;
     g.field = {g.L + 36.f, g.T + kOrbitSearchT, g.R - 36.f, g.T + kOrbitSearchT + kOrbitSearchH};
@@ -330,6 +333,22 @@ OrbitGeo MakeOrbitGeo(float left, float bottom) {
     g.bar = {g.L, g.T + kOrbitBarT, g.R, g.T + kOrbitBarT + kOrbitBarH};
     return g;
 }
+struct SidePlace {
+    const wchar_t* label;
+    const wchar_t* target;
+    wchar_t glyph;
+};
+constexpr SidePlace kSide[] = {
+    {L"Downloads", L"shell:Downloads", 0xE896},  {L"Documents", L"shell:Personal", 0xE8A5},
+    {L"Pictures", L"shell:My Pictures", 0xEB9F}, {L"Desktop", L"shell:Desktop", 0xE7F4},
+    {L"This PC", L"shell:MyComputerFolder", 0xE977},
+};
+constexpr int kSideCount = static_cast<int>(std::size(kSide));
+D2D1_RECT_F SideRow(const OrbitGeo& g, int n) {
+    const float y = g.side.top + 30.f + n * 42.f;
+    return {g.side.left + 4.f, y, g.side.right - 4.f, y + 38.f};
+}
+
 D2D1_RECT_F OrbitTile(const OrbitGeo& g, int n) {
     const float w = (g.R - g.L - 3.f * kOrbitGap) / kOrbitCols;
     const float x = g.L + (n % kOrbitCols) * (w + kOrbitGap), y = g.body.top + (n / kOrbitCols) * (kOrbitTileH + kOrbitGap);
@@ -369,6 +388,10 @@ OrbitAllLayout LayoutOrbitAll(const std::vector<AppEntry>& apps) {
     return l;
 }
 }  // namespace
+
+const wchar_t* Launcher::SideTarget(int index) {
+    return index >= 0 && index < kSideCount ? kSide[index].target : nullptr;
+}
 
 // Orbit lives on a window the size of its card, not on a full-screen surface: a frame is about a
 // seventh of the pixels. A click anywhere else deactivates it, which closes it.
@@ -455,6 +478,7 @@ void Launcher::BuildHitsSpot() {
         const OrbitGeo g = MakeOrbitGeo(p.left, p.bottom);
         m_hits.push_back({Part::Search, 0, g.field});
         m_hits.push_back({Part::User, 0, g.avatar});
+        for (int i = 0; i < kSideCount; ++i) m_hits.push_back({Part::Folder, i, SideRow(g, i)});
         {  // the bar: Power, Sleep, Lock, Settings; "Show all apps" (or Back) on the right
             const float by = (g.bar.top + g.bar.bottom) / 2.f - 17.f;
             const Part parts[] = {Part::Power, Part::PowerAct, Part::PowerAct, Part::SettingsBtn};
@@ -676,10 +700,23 @@ void Launcher::RenderSpot() {
                 const float y0 = g.body.top + 2.f;
                 m_ctx->PushAxisAlignedClip(g.body, D2D1_ANTIALIAS_MODE_ALIASED);
                 m_ctx->SetTransform(L10n::Local(D2D1::Matrix3x2F::Translation(panel.left - 16.f + SwapShift(), y0 - kTop + drop), m_lpW));
-                DrawResults(ra * SwapAlpha(), kOrbitW + 20.f);
+                DrawResults(ra * SwapAlpha(), kOrbitMainW + 20.f);
                 m_ctx->SetTransform(L10n::Local(D2D1::Matrix3x2F::Translation(0.f, drop), m_lpW));
                 m_ctx->PopAxisAlignedClip();
             }
+        }
+        // the second column: a hairline, then the folders
+        m_solid->SetColor(White(0.10f * a));
+        m_ctx->FillRectangle({g.side.left - 2.f, g.side.top + 6.f, g.side.left - 1.f, g.side.bottom - 6.f}, m_solid.Get());
+        DrawText(L"Folders", m_fmtLabel.Get(), {g.side.left + 14.f, g.side.top + 6.f, g.side.right, g.side.top + 26.f}, 0.55f * a);
+        for (int i = 0; i < kSideCount; ++i) {
+            const D2D1_RECT_F row = SideRow(g, i);
+            if (m_hoverPart == Part::Folder && m_hoverIndex == i) {
+                m_solid->SetColor(White(0.12f * a));
+                m_ctx->FillRoundedRectangle(Theme::Round({row, 12.f, 12.f}), m_solid.Get());
+            }
+            DrawGlyph(kSide[i].glyph, m_fmtGlyph.Get(), {row.left + 6.f, row.top + 6.f, row.left + 32.f, row.bottom - 6.f}, 0.85f * a);
+            DrawText(kSide[i].label, m_fmtTitle.Get(), {row.left + 40.f, row.top + 9.f, row.right - 4.f, row.bottom - 6.f}, 0.92f * a);
         }
         m_ctx->PopAxisAlignedClip();
         m_ctx->SetTransform(D2D1::Matrix3x2F::Identity());
