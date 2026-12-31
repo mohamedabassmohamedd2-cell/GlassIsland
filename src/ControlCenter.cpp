@@ -837,7 +837,7 @@ void ControlCenter::BuildHits() {
         D2D1_RECT_F header, link;
         float top, bottom;
         PageGeometry(full, header, link, top, bottom);
-        m_hits.push_back({Part::Back, 0, {header.left + 4.f, header.top + 4.f, header.left + 170.f, header.bottom - 4.f}});
+        m_hits.push_back({Part::Back, 0, {header.left + 4.f, header.top + 4.f, header.left + 42.f, header.bottom - 4.f}});  // just the arrow
         if (m_page != Page::Sound)
             m_hits.push_back({Part::PageToggle, 0, {header.right - 62.f, header.top + 8.f, header.right - 8.f, header.bottom - 8.f}});
         const int n = static_cast<int>(PageRows().size());
@@ -1156,7 +1156,7 @@ void ControlCenter::Render() {
             {Part::Dark, &m_rcDark, kGMoon, L"Dark mode", m_dark, true},
             {Part::Focus, &m_rcFocus, static_cast<wchar_t>(0xE7ED), m_focus ? L"Focus on" : L"Focus", m_focus, true},
             {Part::Night, &m_rcNight, kGSun, L"Night light", m_night == 1, true},
-            {Part::Mic, &m_rcMic, m_mic == 1 ? kGMicOff : kGMic, m_mic == 1 ? L"Mic muted" : m_mic == 0 ? L"Mic on" : L"No mic",
+            {Part::Mic, &m_rcMic, m_mic == 1 ? kGMicOff : kGMic, m_mic == 1 ? L"Muted" : m_mic == 0 ? L"Mic on" : L"No mic",
              m_mic == 1, m_mic >= 0},
             {Part::Power, &m_rcPower, m_power == 0 ? kGLeaf : m_power == 2 ? kGBolt : kGSliders, PowerName(m_power), true, true},  // always lit, in the mode's colour
             {Part::Cast, &m_rcCast, kGCast, L"Cast", false, true},

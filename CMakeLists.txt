@@ -156,7 +156,7 @@ target_compile_definitions(GlassIsland PRIVATE
 target_compile_options(GlassIsland PRIVATE ${GLASSISLAND_COMPILE_OPTS})
 target_link_libraries(GlassIsland PRIVATE
   d3d11 dxgi d2d1 dwrite dcomp user32 gdi32 shell32 ole32 advapi32 psapi
-  windowscodecs windowsapp CoreMessaging dwmapi comctl32 iphlpapi shlwapi secur32 powrprof wlanapi pdh version shcore dbghelp wtsapi32 setupapi cfgmgr32 winhttp msimg32 comdlg32 oleaut32 uuid crypt32 mf mfplat mfreadwrite mfuuid)
+  windowscodecs windowsapp CoreMessaging dwmapi comctl32 iphlpapi shlwapi secur32 powrprof wlanapi pdh version shcore dbghelp wtsapi32 setupapi cfgmgr32 winhttp msimg32 comdlg32 oleaut32 uuid crypt32 mf mfplat mfreadwrite mfuuid taskschd)
 
 if(BUILD_TESTING)
   add_executable(GlassIslandUnitTests
