@@ -1725,7 +1725,7 @@ LRESULT Launcher::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (Orbit() && SpotMode() && m_orbitAll && m_query.empty()) {  // scroll the All apps list
             if (msg == WM_MOUSEWHEEL)
-                m_scroll.target = std::clamp(m_scroll.target - GET_WHEEL_DELTA_WPARAM(wp) / 120.f * 120.f, 0.f, OrbitAllMaxScroll());
+                m_scroll.target = std::clamp(m_scroll.target - GET_WHEEL_DELTA_WPARAM(wp) / 120.f * 56.f, 0.f, OrbitAllMaxScroll());  // under one row per notch
             Kick();
             return 0;
         }
