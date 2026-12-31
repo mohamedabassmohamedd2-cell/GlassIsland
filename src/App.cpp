@@ -269,7 +269,15 @@ bool App::Init(HINSTANCE instance) {
         if (m_launcher.IsCreated()) m_launcher.Toggle();
         else SendKeys({VK_LWIN});
     };
-    m_launcher.onWake = [this] { Snapshot(); };
+    m_launcher.onWake = [this] {
+        Snapshot();
+        m_launcher.SetWidgets(m_hasWx && m_settings.weather ? &m_wx : nullptr, m_media.Get());
+    };
+    m_launcher.onMedia = [this](int c) {
+        if (c == 0) m_media.Previous();
+        else if (c == 1) m_media.PlayPause();
+        else m_media.Next();
+    };
     m_launcher.onAddTask = [this](const std::wstring& text) { AddTask(text); };
     m_launcher.onShownChanged = [this](bool shown) {
         m_dock.SetStartOpen(shown);
@@ -1187,6 +1195,7 @@ LRESULT App::HandleHost(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_APP_MEDIA:
         if (m_settings.showMedia) m_island.SetMedia(m_media.Get());
         m_cc.SetMedia(m_media.Get());
+        if (m_launcher.IsCreated()) m_launcher.SetWidgets(m_hasWx && m_settings.weather ? &m_wx : nullptr, m_media.Get());
         return 0;
     case Installer::kQuitMsg:  // the installer is replacing / removing us
         SetReplaceMode(false);

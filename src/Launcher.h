@@ -12,6 +12,8 @@
 #include "Spring.h"
 #include "QuickLook.h"
 #include <memory>
+#include "Extras.h"
+#include "Media.h"
 
 // The Start menu replacement: a liquid-glass panel that drops from the top of the
 // screen. Home shows pinned apps and recent files; "All apps" slides in the full
@@ -40,6 +42,8 @@ public:
     void Tick();
 
     std::function<void()> onWake;  // about to show: refresh the glass (snapshot mode)
+    std::function<void(int)> onMedia;  // the menu's player: 0 previous, 1 play / pause, 2 next
+    void SetWidgets(const WeatherInfo* weather, const MediaInfo& media);  // nullptr: no forecast yet
     std::function<void(const std::wstring&)> onAddTask;  // "todo ..."
     std::function<void(bool)> onShownChanged;  // the Start menu opened / closed
     std::function<void()> onIdle;  // closed and settled
@@ -57,7 +61,7 @@ public:
     std::function<void()> onClipboard;  // the Clipboard tile: the notch opens on its Clipboard tab  // built-in tool chosen: 0 Text Extractor, 1 Color Picker
 
 private:
-    enum class Part { None, Search, Pin, AllApp, Recent, Result, AllAppsBtn, BackBtn, User, SettingsBtn, FilesBtn, Power, PageDot, FolderApp, Category, Chip, Tool, PowerAct };
+    enum class Part { None, Search, Pin, AllApp, Recent, Result, AllAppsBtn, BackBtn, User, SettingsBtn, FilesBtn, Power, PageDot, FolderApp, Category, Chip, Tool, PowerAct, Player };
     int m_lpCat = 0;  // Launchpad filter: 0 All, 1 Pinned, 2 Productivity, 3 Dev Tools, 4 Media & Games, 5 System
     struct Hit {
         Part part;
@@ -222,6 +226,9 @@ private:
     std::vector<Row> m_rows;
     float m_rowsHeight = 0;
     std::wstring m_user, m_userPic;
+    WeatherInfo m_wx;
+    MediaInfo m_np;  // now playing
+    bool m_hasWx = false;
     DWORD m_appsAt = 0;
     std::map<std::wstring, Icon> m_icons;
     std::vector<std::wstring> m_wantIcons;

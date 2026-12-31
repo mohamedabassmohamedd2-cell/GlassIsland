@@ -277,7 +277,9 @@ constexpr wchar_t kChipGlyphs[] = {0xE71D, 0xE8B7, 0xE713, 0xE90F, 0xE774};
 constexpr float kOrbitW = 384.f, kOrbitPad = 14.f, kOrbitR = 34.f, kOrbitHeadH = 84.f, kOrbitChipH = 26.f,
                 kOrbitTileH = 72.f, kOrbitGap = 6.f, kOrbitBarH = 40.f, kOrbitRecentRowH = 34.f, kOrbitSearchH = 36.f;
 constexpr int kOrbitCols = 4, kOrbitGridRows = 3, kOrbitMaxRows = kOrbitRows;
-constexpr float kOrbitHeadT = kOrbitPad, kOrbitChipT = kOrbitHeadT + kOrbitHeadH + 10.f,
+constexpr float kOrbitNowH = 62.f;  // the player under the two widgets
+constexpr float kOrbitHeadT = kOrbitPad, kOrbitNowT = kOrbitHeadT + kOrbitHeadH + 8.f,
+                kOrbitChipT = kOrbitNowT + kOrbitNowH + 10.f,
                 kOrbitBodyT = kOrbitChipT + kOrbitChipH + 8.f,
                 kOrbitGridH = kOrbitGridRows * kOrbitTileH + (kOrbitGridRows - 1) * kOrbitGap,
                 kOrbitRecentH = 30.f + 2 * kOrbitRecentRowH + 4.f,
@@ -307,7 +309,7 @@ int OrbitScopeOf(const std::wstring& q) {  // which scope chip the typed prefix 
 // animating one)
 struct OrbitGeo {
     float L, R, T;
-    D2D1_RECT_F field, avatar, time, day, body, bar;
+    D2D1_RECT_F field, avatar, time, day, body, bar, now;
     D2D1_RECT_F chip[4];
 };
 OrbitGeo MakeOrbitGeo(float left, float bottom) {
@@ -320,7 +322,8 @@ OrbitGeo MakeOrbitGeo(float left, float bottom) {
     g.field = {g.L + 36.f, g.T + kOrbitSearchT, g.R - 36.f, g.T + kOrbitSearchT + kOrbitSearchH};
     g.day = {g.L, ht, mid - 5.f, ht + kOrbitHeadH};
     g.time = {mid + 5.f, ht, g.R, ht + kOrbitHeadH};
-    g.avatar = {g.R - 38.f, ht + 10.f, g.R - 10.f, ht + 38.f};
+    g.now = {g.L, g.T + kOrbitNowT, g.R, g.T + kOrbitNowT + kOrbitNowH};
+    g.avatar = {g.R - 38.f, ht + 10.f, g.R - 10.f, ht + 38.f};  // on the clock widget, the right one
     float x = g.L;
     for (int i = 0; i < 4; ++i) {
         g.chip[i] = {x, g.T + kOrbitChipT, x + kOrbitChipW[i], g.T + kOrbitChipT + kOrbitChipH};
@@ -370,6 +373,13 @@ OrbitAllLayout LayoutOrbitAll(const std::vector<AppEntry>& apps) {
 }
 }  // namespace
 
+void Launcher::SetWidgets(const WeatherInfo* weather, const MediaInfo& media) {
+    m_hasWx = weather != nullptr;
+    if (weather) m_wx = *weather;
+    m_np = media;
+    if (m_hwnd && IsWindowVisible(m_hwnd)) Kick();
+}
+
 // Orbit lives on a window the size of its card, not on a full-screen surface: a frame is about a
 // seventh of the pixels. A click anywhere else deactivates it, which closes it.
 constexpr float kOrbitMargin = 24.f;  // room for the rise on open and close
@@ -387,7 +397,8 @@ void Launcher::PlaceOrbit() {
     LONG anchorY = bottom - static_cast<LONG>(std::lround(12.f * m_dpi / 96.f));
     if (m_settings.dockEnabled)  // it stays up with the menu: stand on top of it
         anchorY = std::min(anchorY, mi.rcMonitor.bottom - static_cast<LONG>(std::lround(BottomRowDip(m_settings) * m_dpi / 96.f)));
-    m_orbitAnchor = {fromBar ? pt.x : (mi.rcMonitor.left + mi.rcMonitor.right) / 2, anchorY};
+    (void)fromBar;
+    m_orbitAnchor = {(mi.rcMonitor.left + mi.rcMonitor.right) / 2, anchorY};  // always the same place
     m_orbitPlaced = true;
     FitOrbit();
 }
@@ -455,6 +466,11 @@ void Launcher::BuildHitsSpot() {
         const OrbitGeo g = MakeOrbitGeo(p.left, p.bottom);
         m_hits.push_back({Part::Search, 0, g.field});
         m_hits.push_back({Part::User, 0, g.avatar});
+        if (m_np.hasSession)
+            for (int i = 0; i < 3; ++i) {  // previous, play / pause, next
+                const float x = g.now.right - 114.f + i * 36.f;
+                m_hits.push_back({Part::Player, i, {x, Cy(g.now) - 17.f, x + 34.f, Cy(g.now) + 17.f}});
+            }
         {  // the bar: Power, Sleep, Lock, Settings; "Show all apps" (or Back) on the right
             const float by = (g.bar.top + g.bar.bottom) / 2.f - 17.f;
             const Part parts[] = {Part::Power, Part::PowerAct, Part::PowerAct, Part::SettingsBtn};
@@ -752,38 +768,64 @@ void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
         card(rc, r, 0.10f, 0.28f);
     };
 
-    {  // two widgets, the way a phone's home screen starts: the date, and the time
+    {  // widgets the way a phone's home screen starts: clock, weather, what is playing
         SYSTEMTIME st;
         GetLocalTime(&st);
-        wchar_t weekday[64]{}, month[64]{}, clock[32]{};
-        GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &st, L"dddd", weekday, 64, nullptr);
-        GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &st, L"MMMM", month, 64, nullptr);
+        wchar_t day[64]{}, clock[32]{};
+        GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &st, m_hasWx ? L"dddd d MMM" : L"d MMMM yyyy", day, 64, nullptr);
         GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, TIME_NOSECONDS | TIME_NOTIMEMARKER, &st, nullptr, clock, 32);
-        const auto put = [&](const std::wstring& t, IDWriteTextFormat* f, const D2D1_RECT_F& rc, const D2D1_COLOR_F& c) {
-            m_solid->SetColor(c);
-            L10n::DrawText(m_ctx, t.c_str(), static_cast<UINT32>(t.size()), f, rc, m_solid.Get());
+        const auto put = [&](const std::wstring& t, IDWriteTextFormat* f, const D2D1_RECT_F& rc, float opacity) {
+            m_solid->SetColor(D2D1::ColorF(1.f, 1.f, 1.f, opacity * al));
+            L10n::DrawText(m_ctx, t.c_str(), static_cast<UINT32>(t.size()), f, rc, m_solid.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         };
-        card(g.day, 22.f, 0.05f, 0.09f);  // smoked glass, not a white slab
-        put(weekday, m_fmtHeader.Get(), {g.day.left + 14.f, g.day.top + 10.f, g.day.right - 8.f, g.day.top + 28.f},
-            D2D1::ColorF(1.f, 0.42f, 0.40f, al));
-        put(std::to_wstring(st.wDay), m_fmtWidget.Get(), {g.day.left + 14.f, g.day.top + 22.f, g.day.right - 8.f, g.day.top + 62.f},
-            White(0.96f * al));
-        put(month, m_fmtSub.Get(), {g.day.left + 14.f, g.day.top + 60.f, g.day.right - 8.f, g.day.bottom - 4.f},
-            White(0.52f * al));
-        {  // the accent as light falling across glass, strongest at the top left
-            const D2D1_GRADIENT_STOP stops[2] = {{0.f, Theme::Accent(0.26f * al)}, {1.f, Theme::Accent(0.02f * al)}};
+        const auto paint = [&](const D2D1_RECT_F& rc, UINT32 from, UINT32 to) {  // a coloured widget
+            const D2D1_GRADIENT_STOP stops[2] = {{0.f, D2D1::ColorF(from, al)}, {1.f, D2D1::ColorF(to, al)}};
             ComPtr<ID2D1GradientStopCollection> ramp;
             ComPtr<ID2D1LinearGradientBrush> wash;
             if (SUCCEEDED(m_ctx->CreateGradientStopCollection(stops, 2, &ramp)) &&
                 SUCCEEDED(m_ctx->CreateLinearGradientBrush(
-                    D2D1::LinearGradientBrushProperties({g.time.left, g.time.top}, {g.time.right, g.time.bottom}), ramp.Get(), &wash)))
-                m_ctx->FillRoundedRectangle(Theme::Round({g.time, 22.f, 22.f}), wash.Get());
-            card(g.time, 22.f, 0.05f, 0.09f);
+                    D2D1::LinearGradientBrushProperties({rc.left, rc.top}, {rc.right, rc.bottom}), ramp.Get(), &wash)))
+                m_ctx->FillRoundedRectangle(Theme::Round({rc, 22.f, 22.f}), wash.Get());
+        };
+        paint(g.time, 0x5457E8, 0x9A46D6);
+        put(m_user.substr(0, m_user.find(L' ')), m_fmtSub.Get(), {g.time.left + 14.f, g.time.top + 10.f, g.avatar.left - 4.f, g.time.top + 28.f}, 0.85f);
+        put(clock, m_fmtWidget.Get(), {g.time.left + 13.f, g.time.top + 24.f, g.time.right - 8.f, g.time.top + 66.f}, 1.f);
+        put(day, m_fmtSub.Get(), {g.time.left + 14.f, g.time.top + 62.f, g.time.right - 8.f, g.time.bottom - 4.f}, 0.85f);
+
+        paint(g.day, 0x1E7BEA, 0x4CC3EE);
+        const D2D1_RECT_F& w = g.day;
+        if (m_hasWx) {
+            put(m_wx.place, m_fmtSub.Get(), {w.left + 14.f, w.top + 10.f, w.right - 10.f, w.top + 28.f}, 0.85f);
+            put(std::to_wstring(m_wx.temp) + L"\u00B0", m_fmtWidget.Get(), {w.left + 13.f, w.top + 24.f, w.right - 8.f, w.top + 66.f}, 1.f);
+            put(m_wx.text, m_fmtSub.Get(), {w.left + 14.f, w.top + 62.f, w.right - 8.f, w.bottom - 4.f}, 0.9f);
+        } else {  // no forecast: a calendar page
+            wchar_t weekday[64]{}, month[64]{};
+            GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &st, L"dddd", weekday, 64, nullptr);
+            GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &st, L"MMMM", month, 64, nullptr);
+            put(weekday, m_fmtSub.Get(), {w.left + 14.f, w.top + 10.f, w.right - 10.f, w.top + 28.f}, 0.85f);
+            put(std::to_wstring(st.wDay), m_fmtWidget.Get(), {w.left + 13.f, w.top + 24.f, w.right - 8.f, w.top + 66.f}, 1.f);
+            put(month, m_fmtSub.Get(), {w.left + 14.f, w.top + 62.f, w.right - 8.f, w.bottom - 4.f}, 0.9f);
         }
-        const D2D1_COLOR_F white = D2D1::ColorF(1.f, 1.f, 1.f, al);
-        put(m_user, m_fmtSub.Get(), {g.time.left + 14.f, g.time.top + 12.f, g.avatar.left - 4.f, g.time.top + 30.f},
-            D2D1::ColorF(1.f, 1.f, 1.f, 0.82f * al));
-        put(clock, m_fmtWidget.Get(), {g.time.left + 14.f, g.time.top + 36.f, g.time.right - 8.f, g.time.bottom - 4.f}, white);
+
+        paint(g.now, 0xD83E74, 0xEE8438);
+        const D2D1_RECT_F& n = g.now;
+        DrawGlyph(0xE8D6, m_fmtGlyph.Get(), {n.left + 8.f, n.top + 14.f, n.left + 42.f, n.bottom - 14.f}, al);
+        if (m_np.hasSession) {
+            put(m_np.title, m_fmtTitle.Get(), {n.left + 48.f, n.top + 13.f, n.right - 120.f, n.top + 33.f}, 1.f);
+            put(m_np.artist, m_fmtSub.Get(), {n.left + 48.f, n.top + 33.f, n.right - 120.f, n.bottom - 8.f}, 0.82f);
+            for (const Hit& h : m_hits) {
+                if (h.part != Part::Player) continue;
+                const D2D1_RECT_F b = squash(h.rc, h.part, h.index);
+                if (hovered(h.part, h.index) || h.index == 1) {
+                    m_solid->SetColor(D2D1::ColorF(1.f, 1.f, 1.f, (hovered(h.part, h.index) ? 0.32f : 0.2f) * al));
+                    m_ctx->FillEllipse({{Cx(b), Cy(b)}, 17.f, 17.f}, m_solid.Get());
+                }
+                const wchar_t glyph = h.index == 0 ? 0xE892 : h.index == 2 ? 0xE893 : m_np.playing ? 0xE769 : 0xE768;
+                DrawGlyph(glyph, m_fmtGlyph.Get(), b, al);
+            }
+        } else {
+            put(L10n::Tr(L"Not playing"), m_fmtTitle.Get(), {n.left + 48.f, n.top + 21.f, n.right - 12.f, n.bottom - 10.f}, 0.9f);
+        }
         const D2D1_RECT_F pic = g.avatar;
         const float cx = Cx(pic), cy = Cy(pic), r = (pic.right - pic.left) / 2.f;
         ID2D1Bitmap1* bmp = m_userPic.empty() ? nullptr : IconFor(m_userPic);
