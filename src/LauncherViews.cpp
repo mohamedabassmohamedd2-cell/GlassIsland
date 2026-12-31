@@ -615,7 +615,7 @@ void Launcher::RenderSpot() {
     m_ctx->SetTransform(L10n::Local(D2D1::Matrix3x2F::Translation(0.f, drop), m_lpW));
     const D2D1_RECT_F panel = SpotPanel();
     const D2D1_ROUNDED_RECT shape{panel, radius, radius};
-    m_solid->SetColor(Theme::Card((glass ? 0.30f : 0.94f) * a));  // a light tint keeps text readable on any wallpaper
+    m_solid->SetColor(Theme::Card((glass ? (Orbit() ? 0.58f : 0.30f) : 0.96f) * a));  // a light tint keeps text readable on any wallpaper
     m_ctx->FillRoundedRectangle(Theme::Round(shape), m_solid.Get());
     m_solid->SetColor(Theme::Rim(a));
     m_ctx->DrawRoundedRectangle(Theme::Round({{panel.left + 0.5f, panel.top + 0.5f, panel.right - 0.5f, panel.bottom - 0.5f}, radius, radius}),
@@ -763,7 +763,7 @@ void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
             m_solid->SetColor(c);
             L10n::DrawText(m_ctx, t.c_str(), static_cast<UINT32>(t.size()), f, rc, m_solid.Get());
         };
-        card(g.day, 22.f, 0.06f, 0.11f);  // smoked glass, not a white slab
+        card(g.day, 22.f, 0.05f, 0.09f);  // smoked glass, not a white slab
         put(weekday, m_fmtHeader.Get(), {g.day.left + 14.f, g.day.top + 10.f, g.day.right - 8.f, g.day.top + 28.f},
             D2D1::ColorF(1.f, 0.42f, 0.40f, al));
         put(std::to_wstring(st.wDay), m_fmtWidget.Get(), {g.day.left + 14.f, g.day.top + 22.f, g.day.right - 8.f, g.day.top + 62.f},
@@ -771,14 +771,14 @@ void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
         put(month, m_fmtSub.Get(), {g.day.left + 14.f, g.day.top + 60.f, g.day.right - 8.f, g.day.bottom - 4.f},
             White(0.52f * al));
         {  // the accent as light falling across glass, strongest at the top left
-            const D2D1_GRADIENT_STOP stops[2] = {{0.f, Theme::Accent(0.62f * al)}, {1.f, Theme::Accent(0.16f * al)}};
+            const D2D1_GRADIENT_STOP stops[2] = {{0.f, Theme::Accent(0.26f * al)}, {1.f, Theme::Accent(0.02f * al)}};
             ComPtr<ID2D1GradientStopCollection> ramp;
             ComPtr<ID2D1LinearGradientBrush> wash;
             if (SUCCEEDED(m_ctx->CreateGradientStopCollection(stops, 2, &ramp)) &&
                 SUCCEEDED(m_ctx->CreateLinearGradientBrush(
                     D2D1::LinearGradientBrushProperties({g.time.left, g.time.top}, {g.time.right, g.time.bottom}), ramp.Get(), &wash)))
                 m_ctx->FillRoundedRectangle(Theme::Round({g.time, 22.f, 22.f}), wash.Get());
-            card(g.time, 22.f, 0.f, 0.14f);
+            card(g.time, 22.f, 0.05f, 0.09f);
         }
         const D2D1_COLOR_F white = D2D1::ColorF(1.f, 1.f, 1.f, al);
         put(m_user, m_fmtSub.Get(), {g.time.left + 14.f, g.time.top + 12.f, g.avatar.left - 4.f, g.time.top + 30.f},
@@ -800,7 +800,8 @@ void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
     }
 
     // the bar along the bottom
-    card(g.bar, 12.f, 0.045f, 0.07f);
+    m_solid->SetColor(White(0.08f * al));
+    m_ctx->FillRectangle({g.L + 4.f, g.bar.top - 3.f, g.R - 4.f, g.bar.top - 2.f}, m_solid.Get());
     for (const Hit& h : m_hits) {
         wchar_t glyph = 0;
         if (h.part == Part::Power) glyph = kGlyphPower;
@@ -923,9 +924,8 @@ void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
         const auto at = [&](float y) { return cy + (y - cy) * k; };  // the content squashes with its tile
         // a soft rounded square behind the icon, so every app reads like a phone's
         const D2D1_RECT_F well{cx - 26.f * k, at(h.rc.top + 2.f), cx + 26.f * k, at(h.rc.top + 54.f)};
-        card(well, 16.f, 0.065f, 0.09f);
         if (hot) mark(well, 16.f, 0.30f);
-        DrawIcon(L"app:" + app->id, {cx - 17.f * k, at(h.rc.top + 11.f), cx + 17.f * k, at(h.rc.top + 45.f)}, al);
+        DrawIcon(L"app:" + app->id, {cx - 20.f * k, at(h.rc.top + 9.f), cx + 20.f * k, at(h.rc.top + 49.f)}, al);
         DrawText(app->name, m_fmtLabel.Get(), {tr.left + 2.f, at(h.rc.top + 56.f), tr.right - 2.f, at(h.rc.top + 72.f)}, 0.95f * al);
     }
     if (!shown && m_orbitTab <= 1 && !m_apps.empty())
@@ -938,7 +938,8 @@ void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
         int rows = 0;
         for (const Hit& h : m_hits) rows += h.part == Part::Recent ? 1 : 0;
         const D2D1_RECT_F box{g.L, top, g.R, m_orbitTab == 0 ? g.body.bottom : top + 36.f + std::max(rows, 1) * kOrbitRecentRowH + 6.f};
-        card(box, 12.f, 0.04f, 0.07f);
+        m_solid->SetColor(White(0.08f * al));
+        m_ctx->FillRectangle({box.left + 4.f, top, box.right - 4.f, top + 1.f}, m_solid.Get());
         DrawText(m_orbitTab == 0 ? L"Recent & Shortcuts" : L"Recent", m_fmtHeader.Get(), {box.left + 12.f, top + 6.f, box.right - 12.f, top + 28.f}, 0.75f * al);
         for (const Hit& h : m_hits) {
             if (h.part != Part::Recent || h.index >= static_cast<int>(m_recent.size())) continue;
