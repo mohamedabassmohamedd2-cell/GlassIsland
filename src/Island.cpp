@@ -274,14 +274,6 @@ void Island::SetHidden(bool hidden) {
     else Show();
 }
 
-void Island::SetCompact(bool compact) {
-    if (compact == m_compact) return;
-    m_compact = compact;
-    if (!m_hwnd) return;
-    UpdateTargets();
-    Kick();
-}
-
 void Island::SetSlim(bool slim) {
     if (slim == m_slim) return;
     m_slim = slim;
@@ -409,8 +401,8 @@ void Island::UpdateTargets() {
     ScheduleLyric();  // lines only tick while a media view is showing
     Shape s = ShapeOf(v);
     m_vanish.target = Vanished() ? 1.f : 0.f;
-    if (v == kIdleMedia && !m_compact && !m_media.title.empty()) s.w = std::max(s.w, 280.f);  // room for the song's name
-    if (v == kIdleMedia && !m_compact && CurrentLyric()) s.w = 420.f;  // the resting pill makes room for the line
+    if (v == kIdleMedia && !m_media.title.empty()) s.w = std::max(s.w, 280.f);  // room for the song's name
+    if (v == kIdleMedia && CurrentLyric()) s.w = 420.f;  // the resting pill makes room for the line
     if (m_vanish.target > 0.5f) s = kVanishShape;  // a drop evaporating
     if (TopEdge::g_pillMinL != INT_MAX && m_screenL != INT_MIN) {  // never grow into the corner pill
         const float sc = m_dpi / 96.f;
@@ -1952,7 +1944,13 @@ void Island::EnsureShelfIcon(ShelfItem& item, ID2D1DeviceContext* ctx) {
 }
 
 void Island::DrawIdle(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float a) {
-    if (m_slim) return;  // the small resting shape has no room for content
+    if (m_slim) {  // a small light dash, so the island can still be found on a dark window
+        const float x = (rc.left + rc.right) / 2, y = (rc.top + rc.bottom) / 2;
+        const float w = std::min(rc.right - rc.left - 12.f, 56.f) / 2;
+        m_res.solid->SetColor(White(0.75f * a));
+        ctx->FillRoundedRectangle(Theme::Round({{x - w, y - 2.f, x + w, y + 2.f}, 2.f, 2.f}), m_res.solid.Get());
+        return;
+    }
     const float cy = (rc.top + rc.bottom) / 2, cx = (rc.left + rc.right) / 2;
     switch (m_settings.islandIdle) {
     case 1:  // clock

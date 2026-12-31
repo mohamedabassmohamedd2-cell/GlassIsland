@@ -30,6 +30,7 @@ void CALLBACK App::OnMoveEnd(HWINEVENTHOOK, DWORD, HWND hwnd, LONG obj, LONG, DW
 // "Hide when maximized" gives up the reserved strip, so a window dropped with its title bar
 // under the top bar is nudged down just below it, the way the Mac keeps windows under its menu bar.
 void App::KeepBelowBar(HWND hwnd) {
+    if (BarAtBottom(m_eff)) return;  // nothing at the top to keep windows clear of
     if (!IsWindow(hwnd) || IsZoomed(hwnd) || IsIconic(hwnd) || GetAncestor(hwnd, GA_ROOT) != hwnd) return;
     if ((GetWindowLongW(hwnd, GWL_STYLE) & WS_CAPTION) != WS_CAPTION) return;
     TopBar* bar = nullptr;
@@ -141,8 +142,7 @@ void App::UpdateMaximized() {
             reinterpret_cast<LPARAM>(&under));
         m_maxHere = under.hit;
     }
-    m_island.SetSlim(m_fsHere);
-    m_island.SetCompact(m_maxHere);
+    m_island.SetSlim(m_fsHere || m_maxHere);
 }
 
 // The monitor a fullscreen app covers (games, video, presentations, F11), or null.
@@ -195,8 +195,7 @@ void App::CheckFullscreen(bool force) {
     const bool notch = m_eff.islandStyle == 0;
     m_fsHere = hide && mon == IslandMonitor(m_settings.islandMonitor);  // the island's own display
     m_island.SetHidden(m_fsHere && !notch);
-    m_island.SetSlim(m_fsHere);
-    m_island.SetCompact(m_maxHere);
+    m_island.SetSlim(m_fsHere || m_maxHere);
     m_bar.SetFullscreen(here);
     m_dock.SetFullscreen(hide && m_dock.Monitor() == mon);
     for (auto& b : m_extraBars) b->SetFullscreen(hide && b->Monitor() == mon);
