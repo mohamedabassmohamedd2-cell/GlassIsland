@@ -275,7 +275,7 @@ constexpr wchar_t kChipGlyphs[] = {0xE71D, 0xE8B7, 0xE713, 0xE90F, 0xE774};
 //   bar      Power, Sleep, Lock, Settings and "Show all apps"
 // The height never changes while it is open, so the field never jumps as you type.
 constexpr float kOrbitW = 384.f, kOrbitPad = 14.f, kOrbitR = 34.f, kOrbitHeadH = 84.f, kOrbitChipH = 26.f,
-                kOrbitTileH = 72.f, kOrbitGap = 6.f, kOrbitBarH = 40.f, kOrbitRecentRowH = 34.f, kOrbitSearchH = 36.f;
+                kOrbitTileH = 72.f, kOrbitGap = 6.f, kOrbitBarH = 40.f, kOrbitRecentRowH = 34.f, kOrbitSearchH = 44.f;
 constexpr int kOrbitCols = 4, kOrbitGridRows = 3, kOrbitMaxRows = kOrbitRows;
 constexpr float kOrbitNowH = 62.f;  // the player under the two widgets
 constexpr float kOrbitHeadT = kOrbitPad, kOrbitNowT = kOrbitHeadT + kOrbitHeadH + 8.f,
@@ -289,7 +289,8 @@ constexpr float kOrbitHeadT = kOrbitPad, kOrbitNowT = kOrbitHeadT + kOrbitHeadH 
 // All apps, in place of the chips and body: a title row and an A-Z list
 constexpr float kOrbitAllTitleH = 44.f, kOrbitAllSecH = 30.f, kOrbitAllCellH = 64.f, kOrbitAllRailW = 18.f;
 constexpr int kOrbitAllCols = 4;
-constexpr float kOrbitAllListT = kOrbitChipT + kOrbitAllTitleH, kOrbitAllListH = kOrbitBodyB - kOrbitAllListT;
+constexpr float kOrbitAllListT = kOrbitHeadT + kOrbitAllTitleH,  // the list takes the widgets' room too
+                kOrbitAllListH = kOrbitBodyB - kOrbitAllListT;
 constexpr float kOrbitAllGridW = kOrbitW - 2.f * kOrbitPad - kOrbitAllRailW;
 const wchar_t* const kOrbitTabs[] = {L"All", L"Pinned", L"Recent", L"Tools"};
 const wchar_t* const kOrbitScopeNames[] = {L"All", L"Files", L"Settings", L"Web"};
@@ -319,7 +320,7 @@ OrbitGeo MakeOrbitGeo(float left, float bottom) {
     g.R = left + kOrbitW - kOrbitPad;
     const float ht = g.T + kOrbitHeadT;
     const float mid = (g.L + g.R) / 2.f;
-    g.field = {g.L + 36.f, g.T + kOrbitSearchT, g.R - 36.f, g.T + kOrbitSearchT + kOrbitSearchH};
+    g.field = {g.L, g.T + kOrbitSearchT, g.R, g.T + kOrbitSearchT + kOrbitSearchH};
     g.day = {g.L, ht, mid - 5.f, ht + kOrbitHeadH};
     g.time = {mid + 5.f, ht, g.R, ht + kOrbitHeadH};
     g.now = {g.L, g.T + kOrbitNowT, g.R, g.T + kOrbitNowT + kOrbitNowH};
@@ -465,8 +466,9 @@ void Launcher::BuildHitsSpot() {
     if (Orbit()) {
         const OrbitGeo g = MakeOrbitGeo(p.left, p.bottom);
         m_hits.push_back({Part::Search, 0, g.field});
-        m_hits.push_back({Part::User, 0, g.avatar});
-        if (m_np.hasSession)
+        const bool home = !(m_query.empty() && m_orbitAll);
+        if (home) m_hits.push_back({Part::User, 0, g.avatar});
+        if (home && m_np.hasSession)
             for (int i = 0; i < 3; ++i) {  // previous, play / pause, next
                 const float x = g.now.right - 114.f + i * 36.f;
                 m_hits.push_back({Part::Player, i, {x, Cy(g.now) - 17.f, x + 34.f, Cy(g.now) + 17.f}});
@@ -647,16 +649,21 @@ void Launcher::RenderSpot() {
         const float fr = (bar.bottom - bar.top) / 2.f;
         m_solid->SetColor(White(0.07f * a));
         m_ctx->FillRoundedRectangle(Theme::Round({bar, fr, fr}), m_solid.Get());
-        m_solid->SetColor(m_query.empty() ? White(0.12f * a) : Theme::Accent(0.75f * a));
-        m_ctx->DrawRoundedRectangle(Theme::Round({{bar.left + 0.5f, bar.top + 0.5f, bar.right - 0.5f, bar.bottom - 0.5f}, fr, fr}), m_solid.Get(), 1.f);
-        glyphRc = {bar.left + 6.f, bar.top, bar.left + 40.f, bar.bottom};
-        tr = {bar.left + 42.f, bar.top, bar.right - 14.f, bar.bottom};
+        if (!m_query.empty()) {  // a soft accent glow around the field while it is in use
+            m_solid->SetColor(Theme::Accent(0.28f * a));
+            m_ctx->DrawRoundedRectangle(Theme::Round({{bar.left - 1.5f, bar.top - 1.5f, bar.right + 1.5f, bar.bottom + 1.5f}, fr + 2.f, fr + 2.f}),
+                                        m_solid.Get(), 3.f);
+        }
+        m_solid->SetColor(m_query.empty() ? White(0.16f * a) : Theme::Accent(0.95f * a));
+        m_ctx->DrawRoundedRectangle(Theme::Round({{bar.left + 0.5f, bar.top + 0.5f, bar.right - 0.5f, bar.bottom - 0.5f}, fr, fr}), m_solid.Get(), 1.2f);
+        glyphRc = {bar.left + 10.f, bar.top, bar.left + 44.f, bar.bottom};
+        tr = {bar.left + 48.f, bar.top, bar.right - 16.f, bar.bottom};
     }
     DrawGlyph(kGlyphSearch, (Orbit() ? m_fmtGlyph : m_fmtGlyphBig).Get(), glyphRc, a * 0.75f);
     const bool focused = GetForegroundWindow() == m_hwnd;
     float tw = 0.f;
     if (m_query.empty()) {
-        DrawText(Orbit() ? L"Search apps\u2026" : L"Spotlight Search", Orbit() ? m_fmtTitle.Get() : m_fmtSearch.Get(), tr, a * 0.45f);
+        DrawText(Orbit() ? L"Search apps and files\u2026" : L"Spotlight Search", Orbit() ? m_fmtTitle.Get() : m_fmtSearch.Get(), tr, a * 0.45f);
     } else {
         ComPtr<IDWriteTextLayout> layout;
         if (SUCCEEDED(m_renderer.DWrite()->CreateTextLayout(m_query.c_str(), static_cast<UINT32>(m_query.size()),
@@ -768,7 +775,7 @@ void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
         card(rc, r, 0.10f, 0.28f);
     };
 
-    {  // widgets the way a phone's home screen starts: clock, weather, what is playing
+    if (!(m_query.empty() && m_orbitAll)) {  // widgets the way a phone's home screen starts: clock, weather, what is playing
         SYSTEMTIME st;
         GetLocalTime(&st);
         wchar_t day[64]{}, clock[32]{};
@@ -868,7 +875,7 @@ void Launcher::DrawOrbitHome(const D2D1_RECT_F& area, float al) {
     };
     if (m_query.empty() && m_orbitAll) {  // All apps: a title row, then an A-Z list with letter marks
         slidePage();
-        const float listT = g.T + kOrbitAllListT, listB = listT + kOrbitAllListH, titleT = g.T + kOrbitChipT;
+        const float listT = g.T + kOrbitAllListT, listB = listT + kOrbitAllListH, titleT = g.T + kOrbitHeadT;
         int count = 0;
         for (const AppEntry& e : m_apps) count += e.id.empty() ? 0 : 1;
         DrawText(L"All apps", m_fmtTitle.Get(), {g.L + 2.f, titleT, g.R - 90.f, titleT + 30.f}, 0.95f * al);
