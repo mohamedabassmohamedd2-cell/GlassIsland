@@ -1806,11 +1806,8 @@ void Island::UpdateMeter() {
 
 IslandShape Island::ShapeOf(View v) const {
     const int size = std::clamp(m_settings.islandSize, 0, 2);
-    if (v == kNone && Notch() && m_slim) return {84.f, 7.f, 3.5f};  // a thin sliver over fullscreen / maximized windows
-    if (v == kNone && m_slim) {  // the floating pill over fullscreen / maximized windows: a quarter of its size
-        const Shape idle = kIdleShapes[size];
-        return {idle.w / 2.f, idle.h / 2.f, idle.r / 2.f};
-    }
+    // over a maximized or full-screen window: just a dot
+    if (v == kNone && m_slim) return {14.f, 14.f, 7.f};
     if (v == kNone) {
         Shape idle = Notch() ? kNotchIdle[size] : kIdleShapes[size];
         if (m_settings.islandIdle == 4 && NextSoon()) idle.w = std::max(idle.w, 210.f);  // room for "Standup · 12m"
@@ -1944,13 +1941,7 @@ void Island::EnsureShelfIcon(ShelfItem& item, ID2D1DeviceContext* ctx) {
 }
 
 void Island::DrawIdle(ID2D1DeviceContext* ctx, const D2D1_RECT_F& rc, float a) {
-    if (m_slim) {  // a small light dash, so the island can still be found on a dark window
-        const float x = (rc.left + rc.right) / 2, y = (rc.top + rc.bottom) / 2;
-        const float w = std::min(rc.right - rc.left - 12.f, 56.f) / 2;
-        m_res.solid->SetColor(White(0.75f * a));
-        ctx->FillRoundedRectangle(Theme::Round({{x - w, y - 2.f, x + w, y + 2.f}, 2.f, 2.f}), m_res.solid.Get());
-        return;
-    }
+    if (m_slim) return;  // the small resting shape has no room for content
     const float cy = (rc.top + rc.bottom) / 2, cx = (rc.left + rc.right) / 2;
     switch (m_settings.islandIdle) {
     case 1:  // clock
