@@ -141,7 +141,8 @@ void App::UpdateMaximized() {
             reinterpret_cast<LPARAM>(&under));
         m_maxHere = under.hit;
     }
-    m_island.SetSlim(m_fsHere || m_maxHere);
+    m_island.SetSlim(m_fsHere);
+    m_island.SetCompact(m_maxHere);
 }
 
 // The monitor a fullscreen app covers (games, video, presentations, F11), or null.
@@ -194,7 +195,8 @@ void App::CheckFullscreen(bool force) {
     const bool notch = m_eff.islandStyle == 0;
     m_fsHere = hide && mon == IslandMonitor(m_settings.islandMonitor);  // the island's own display
     m_island.SetHidden(m_fsHere && !notch);
-    m_island.SetSlim(m_fsHere || m_maxHere);
+    m_island.SetSlim(m_fsHere);
+    m_island.SetCompact(m_maxHere);
     m_bar.SetFullscreen(here);
     m_dock.SetFullscreen(hide && m_dock.Monitor() == mon);
     for (auto& b : m_extraBars) b->SetFullscreen(hide && b->Monitor() == mon);

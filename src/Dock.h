@@ -62,6 +62,13 @@ public:
         m_startOpen = on;
         if (m_hwnd) UpdateShown();
     }
+    void SetPeek(bool on) {  // the corner pill was brought up from the edge: come with it
+        if (on == m_peek) return;
+        m_peek = on;
+        if (!m_hwnd) return;
+        UpdateShown();
+        if (on) SetWindowPos(m_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
     void SetFilled(bool on) {  // a maximized / full-height window on the dock's screen (mode 3)
         if (on == m_filled) return;
         m_filled = on;
@@ -185,6 +192,7 @@ private:
     Spring m_sepA, m_tipA, m_tipX, m_showA;
     std::vector<float> m_seps;               // separator x positions between groups
     float m_bodyB = 0;                       // body bottom this frame (slides down when hidden)
+    bool m_peek = false;
     bool m_covered = false, m_filled = false, m_menuOpen = false, m_startOpen = false, m_trashFull = false;
     std::wstring m_downloads;
     std::map<std::wstring, int> m_badges;

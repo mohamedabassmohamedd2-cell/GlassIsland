@@ -257,6 +257,9 @@ bool App::Init(HINSTANCE instance) {
     };
     m_settingsWnd.onChanged = [this] { ApplySettings(); };
     m_bar.onWake = [this] { Snapshot(); };
+    m_bar.onPeek = [this](bool on) {
+        if (m_dock.IsCreated()) m_dock.SetPeek(on);  // the dock comes up with the pill
+    };
     m_bar.onContextMenu = [this](POINT pt) { ShowMenu(pt); };
     m_bar.onScrollVolume = [this](float d) { m_volume.Step(d); };
     m_bar.onLauncher = [this] {

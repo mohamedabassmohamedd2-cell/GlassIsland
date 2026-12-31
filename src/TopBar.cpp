@@ -223,7 +223,10 @@ void TopBar::Show(bool show) {
 void TopBar::ApplyVisibility() {
     // Over a maximized window the edge brings it back; over a game or full-screen video nothing does.
     const bool fs = m_maxApp && !m_startOpen;
-    if (!fs || m_fsApp) m_peek = false;
+    if ((!fs || m_fsApp) && m_peek) {
+        m_peek = false;
+        if (onPeek && Bottom()) onPeek(false);
+    }
     if (m_userShown && fs && !m_fsApp) {
         SetTimer(m_hwnd, kTimerReveal, 50, nullptr);  // watch the top edge while a fullscreen app is in front
     } else {
@@ -285,6 +288,7 @@ void TopBar::PollReveal() {
             m_peek = true;
             m_edgeTicks = m_awayTicks = 0;
             ApplyVisibility();
+            if (onPeek && Bottom()) onPeek(true);
         }
         return;
     }
@@ -298,6 +302,7 @@ void TopBar::PollReveal() {
         m_peek = false;
         m_awayTicks = 0;
         ApplyVisibility();
+        if (onPeek && Bottom()) onPeek(false);
     }
 }
 

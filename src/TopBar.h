@@ -52,6 +52,7 @@ public:
         m_startOpen = on;
         if (m_hwnd) ApplyVisibility();
     }
+    std::function<void(bool)> onPeek;  // the edge brought the bar back over a maximized window (or let it go)
     void SetMaximized(bool on) {  // a maximized window on this monitor (with "hide when maximized")
         if (m_maxApp == on) return;
         m_maxApp = on;

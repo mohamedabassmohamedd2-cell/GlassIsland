@@ -72,7 +72,8 @@ public:
     void SetFocusTint(bool on);  // Focus on: an amber edge
     // the next timed meeting (Smart resting content shows it in the last hour before it); empty title: none
     void SetNextEvent(const std::wstring& title, ULONGLONG startUtc);
-    void SetSlim(bool slim);      // notch over a fullscreen / maximized window: a thin sliver at rest
+    void SetSlim(bool slim);      // notch over a fullscreen app: a thin sliver at rest
+    void SetCompact(bool compact);  // a window reaches under it: stay visible but don't widen for text
     void SetCaptureExcluded(bool excluded);
     void OnBackdropUpdated();
     HWND Hwnd() const { return m_hwnd; }
@@ -206,7 +207,7 @@ private:
     void TimerTick();
     ULONGLONG TimerLeft() const;  // ms
     int m_tab = 0, m_hoverTab = -1, m_hoverTimer = -1;
-    bool m_slim = false;
+    bool m_slim = false, m_compact = false;
     Spring m_tabX;
     bool m_timerOn = false, m_timerPaused = false;
     ULONGLONG m_timerEnd = 0, m_timerLeftPaused = 0, m_timerTotal = 0, m_timerShownSec = 0;
