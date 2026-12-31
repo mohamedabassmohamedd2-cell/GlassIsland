@@ -106,6 +106,41 @@ void App::UpdateMaximized() {
     }
     for (auto& b : m_extraBars) b->SetMaximized(barWants && has(b->Monitor()));
     m_maxHere = has(IslandMonitor(m_settings.islandMonitor));
+    // The island also gets out of the way of any window reaching under it: a title bar or tabs
+    // in the top middle of its screen.
+    struct Under {
+        RECT zone{};
+        bool hit = false;
+    } under;
+    const HMONITOR home = IslandMonitor(m_settings.islandMonitor);
+    MONITORINFO mi{sizeof(mi)};
+    if (!m_maxHere && m_island.Hwnd() && GetMonitorInfoW(home, &mi)) {
+        const float scale = GetDpiForWindow(m_island.Hwnd()) / 96.f;
+        const LONG mid = (mi.rcMonitor.left + mi.rcMonitor.right) / 2, half = static_cast<LONG>(100.f * scale);
+        under.zone = {mid - half, mi.rcMonitor.top, mid + half, mi.rcMonitor.top + static_cast<LONG>(34.f * scale)};
+        EnumWindows(
+            [](HWND w, LPARAM lp) -> BOOL {
+                auto* u = reinterpret_cast<Under*>(lp);
+                if (!IsWindowVisible(w) || IsIconic(w) || (GetWindowLongW(w, GWL_STYLE) & WS_CAPTION) != WS_CAPTION ||
+                    (GetWindowLongW(w, GWL_EXSTYLE) & WS_EX_TOOLWINDOW))
+                    return TRUE;
+                RECT r{}, both{};
+                if (!GetWindowRect(w, &r) || !IntersectRect(&both, &r, &u->zone)) return TRUE;
+                DWORD pid = 0;
+                GetWindowThreadProcessId(w, &pid);
+                BOOL cloaked = FALSE;
+                DwmGetWindowAttribute(w, DWMWA_CLOAKED, &cloaked, sizeof(cloaked));
+                if (pid == GetCurrentProcessId() || cloaked) return TRUE;
+                // the visible frame: GetWindowRect includes invisible resize borders
+                if (SUCCEEDED(DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof(r))) &&
+                    !IntersectRect(&both, &r, &u->zone))
+                    return TRUE;
+                u->hit = true;
+                return FALSE;
+            },
+            reinterpret_cast<LPARAM>(&under));
+        m_maxHere = under.hit;
+    }
     m_island.SetSlim(m_fsHere || m_maxHere);
 }
 
