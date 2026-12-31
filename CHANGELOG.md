@@ -5,6 +5,9 @@ A Dynamic Island and liquid-glass taskbar for Windows 11, written in native C++
 engine, and it draws 0 frames when nothing moves.
 
 ## Unreleased
+- **Start menu** is phone-style: clock, weather and player widgets, bare icons on deeper glass, a fuller search field, and it always opens in the middle.
+- **Dock**: clicking an app with several windows shows them to choose from; no tile behind the hovered icon; its blur no longer stays behind when it hides.
+- **Smoother panels**: softer entrances, the all-apps layout is cached, and quick settings are prepared at start so the first open is quicker.
 - **Glass right-click menus** in Explorer (experimental, off by default): a small library loaded into Explorer styles its menus. It turns itself off if Explorer restarts, on Ctrl+Shift+Win+M, and goes idle when GlassIsland exits. Don't run it beside another Explorer styler.
 - **Island** is a small dot over maximized windows; the resting island shows the song's name, and the open card has equalizer bars. A grey album cover no longer washes the card out, and click-through full-screen overlays no longer count as a full-screen app.
 - **Dock** steps aside when the window in use reaches under it and comes up with the corner pill. Windows are no longer nudged down when the bar is at the bottom.

@@ -375,6 +375,8 @@ void Dock::Render(double now) {
         gp.maxLod = m_backdrop->MaxLod(m_bdTarget);
         gp.canvasW = std::round(m_canvasW * s);
         gp.canvasH = std::ceil(m_canvasH * s);
+        // slid away: the compositor's blur must go too, or it stays behind as an empty strip
+        gp.fadeOut = m_showA.target < 0.5f && m_showA.value < 0.5f && !m_slidingOut ? 1.f : 0.f;
         m_renderer.DrawGlass(gp, srv);
     }
 
