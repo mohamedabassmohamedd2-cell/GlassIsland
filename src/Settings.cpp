@@ -323,7 +323,7 @@ bool Settings::LoadValues() {
     barPosition = 1;
     dockEnabled = true;
     dockStyle = 1;
-    dockHide = 3;  // with the status pill: shown until a window fills the screen
+    dockHide = 2;  // steps aside when the window you are using reaches under it
     barHideMaximized = true;
     launcherStyle = 3;
     liquid = false;
