@@ -276,18 +276,6 @@ void SysControls::ThreadMain() {
     winrt::init_apartment(winrt::apartment_type::multi_threaded);
     radios::Radio wifi{nullptr}, bt{nullptr};
     winrt::event_token wifiTok{}, btTok{};
-    try {
-        if (radios::Radio::RequestAccessAsync().get() == radios::RadioAccessStatus::Allowed) {
-            for (const radios::Radio& r : radios::Radio::GetRadiosAsync().get()) {
-                if (r.Kind() == radios::RadioKind::WiFi && !wifi) wifi = r;
-                if (r.Kind() == radios::RadioKind::Bluetooth && !bt) bt = r;
-            }
-        } else {
-            Log(L"Control center: radio access denied");
-        }
-    } catch (const winrt::hresult_error& e) {
-        Log(L"Control center: radios unavailable (0x%08X)", static_cast<unsigned>(e.code()));
-    }
     auto watch = [this](radios::Radio& r, std::atomic<int>& state, winrt::event_token& tok, bool isWifi) {
         if (!r) return;
         state = ToState(r.State());
@@ -297,8 +285,30 @@ void SysControls::ThreadMain() {
             PostMessageW(m_notify, m_msg, 0, 0);
         });
     };
-    watch(wifi, m_wifi, wifiTok, true);
-    watch(bt, m_bt, btTok, false);
+    // Asked again while a radio is missing or unreadable: right after sign-in Windows may not
+    // have them yet, and the first answer must not stick ("Wi-Fi: Not available").
+    auto findRadios = [&] {
+        if (wifi && bt && m_wifi != kNone && m_bt != kNone) return;
+        if (wifi) wifi.StateChanged(wifiTok);
+        if (bt) bt.StateChanged(btTok);
+        wifi = nullptr;
+        bt = nullptr;
+        try {
+            if (radios::Radio::RequestAccessAsync().get() == radios::RadioAccessStatus::Allowed) {
+                for (const radios::Radio& r : radios::Radio::GetRadiosAsync().get()) {
+                    if (r.Kind() == radios::RadioKind::WiFi && !wifi) wifi = r;
+                    if (r.Kind() == radios::RadioKind::Bluetooth && !bt) bt = r;
+                }
+            } else {
+                Log(L"Control center: radio access denied");
+            }
+            watch(wifi, m_wifi, wifiTok, true);
+            watch(bt, m_bt, btTok, false);
+        } catch (const winrt::hresult_error& e) {
+            Log(L"Control center: radios unavailable (0x%08X)", static_cast<unsigned>(e.code()));
+        }
+    };
+    findRadios();
 
     // WLAN: client handle, first interface, notifications for scans and connections
     HANDLE wlan = nullptr;
@@ -496,6 +506,12 @@ void SysControls::ThreadMain() {
             connectTo = std::exchange(m_wantConnect, std::wstring());
         }
         bool notify = false;
+        if (status) {
+            findRadios();
+            if (wifi) m_wifi = ToState(wifi.State());
+            if (bt) m_bt = ToState(bt.State());
+            notify = true;
+        }
         auto set = [](radios::Radio& r, int on) {
             if (!r || on < 0) return;
             try {
